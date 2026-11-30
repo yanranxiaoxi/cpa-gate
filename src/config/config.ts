@@ -208,17 +208,48 @@ export function isLoopbackUrl(rawUrl: string): boolean {
 }
 
 /**
+ * KeyCordon 开关的初始状态
+ *
+ * `force` 与 `true` 的区别在于用户能否改回来：
+ * - `true`：开关初始为开，用户可以关掉（以 localStorage 为准）
+ * - `force`：开关恒为开，前端渲染成只读，localStorage 被忽略
+ *
+ * 未识别的值一律当作 `false`，与其它布尔型环境变量的宽松风格一致。
+ */
+type KeycordonDefaultOn = boolean | 'force';
+
+function parseKeycordonDefaultOn(): KeycordonDefaultOn {
+	const raw = process.env.KEYCORDON_DEFAULT_ON;
+	if (raw === 'force') {
+		return 'force';
+	}
+	return raw === 'true' || raw === '1';
+}
+
+/**
  * KeyCordon 集成配置
  *
  * 只在 `KEYCORDON_ENABLED` 为真时校验地址：未启用时允许留空，
  * 这样基础镜像的用户完全不需要关心这三个变量。
+ *
+ * `defaultOn=force` 意味着部署方要求所有流量都经过 KeyCordon，所以此时
+ * 不再有「直连地址」这一说：`KEYCORDON_URL` 成为唯一的展示基址，
+ * `CPA_API_BASE_URL` 被忽略——否则页面会展示一个按设计就不该被使用的地址。
  */
-function resolveKeycordon(): { enabled: boolean; url: string; defaultOn: boolean } {
+function resolveKeycordon(): {
+	enabled: boolean;
+	url: string;
+	defaultOn: KeycordonDefaultOn;
+	forced: boolean;
+} {
 	const enabled = envFlag('KEYCORDON_ENABLED');
-	const defaultOn = envFlag('KEYCORDON_DEFAULT_ON');
+	const defaultOn = parseKeycordonDefaultOn();
 	if (!enabled) {
-		return { enabled: false, url: '', defaultOn };
+		// 集成关闭时三个值都不该有副作用：defaultOn 仍原样返回给前端，
+		// 但不构成「强制」，否则会误伤 CPA_API_BASE_URL
+		return { enabled: false, url: '', defaultOn, forced: false };
 	}
+	const forced = defaultOn === 'force';
 
 	const url = trimSlash(validateEnvVar('KEYCORDON_URL', process.env.KEYCORDON_URL));
 	let parsed: URL;
@@ -231,12 +262,22 @@ function resolveKeycordon(): { enabled: boolean; url: string; defaultOn: boolean
 	if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
 		throw new Error(`Invalid environment variable KEYCORDON_URL: only http/https allowed, got ${parsed.protocol}`);
 	}
-	return { enabled, url, defaultOn };
+	if (forced && !process.env.KEYCORDON_MASTER_KEY) {
+		// 强制模式下 KeyCordon 是唯一入口，没有主密钥它根本起不来；
+		// 与其让容器先跑起来再让用户发现所有请求 502，不如启动时就失败
+		throw new Error('KEYCORDON_MASTER_KEY is required when KEYCORDON_DEFAULT_ON=force');
+	}
+	return { enabled, url, defaultOn, forced };
 }
 
 const managementUrl = trimSlash(validateEnvVar('CPA_MANAGEMENT_URL', process.env.CPA_MANAGEMENT_URL));
 const managementKey = validateOptionalEnvVar(process.env.CPA_MANAGEMENT_KEY);
-const apiBaseUrl = trimSlash(validateOptionalEnvVar(process.env.CPA_API_BASE_URL, managementUrl));
+// 强制模式下客户端只应访问 KeyCordon，直连地址不再展示，因此 CPA_API_BASE_URL 被忽略
+const keycordonConfig = resolveKeycordon();
+const apiBaseUrl = trimSlash(validateOptionalEnvVar(
+	keycordonConfig.forced ? undefined : process.env.CPA_API_BASE_URL,
+	managementUrl,
+));
 const keycloakDerived = resolveKeycloakFromIssuer();
 
 const oidcIssuer = validateOptionalEnvVar(process.env.OIDC_ISSUER);
@@ -336,7 +377,7 @@ export const CONFIG = {
 	},
 
 	/** KeyCordon 隐私保护集成（未启用时页面与接口完全不变） */
-	keycordon: resolveKeycordon(),
+	keycordon: keycordonConfig,
 
 	/** 会话配置 */
 	session: {

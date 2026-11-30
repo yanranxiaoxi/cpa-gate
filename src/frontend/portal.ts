@@ -81,17 +81,29 @@ function saveKeycordonPreference(value: boolean): void {
 /**
  * 定下本次渲染使用的 KeyCordon 开关状态
  *
- * 用户从未选择过时采用服务端下发的 `defaultOn`；服务端未启用集成时恒为关闭。
+ * 强制模式下恒为开启且忽略 localStorage：部署方要求所有流量经过 KeyCordon，
+ * 一个关掉的开关会把用户指向一个按设计不该服务的地址。
+ * 其余情况：用户从未选择过时采用服务端下发的 `defaultOn`；
+ * 服务端未启用集成时恒为关闭。
  */
 function resolveKeycordon(data: PortalData): boolean {
 	if (!data.keycordon) {
 		useKeycordon = false;
 		return false;
 	}
+	if (isKeycordonForced(data)) {
+		useKeycordon = true;
+		return true;
+	}
 	if (useKeycordon === null) {
-		useKeycordon = data.keycordon.defaultOn;
+		useKeycordon = data.keycordon.defaultOn === true;
 	}
 	return useKeycordon;
+}
+
+/** 服务端是否强制启用 KeyCordon */
+function isKeycordonForced(data: PortalData): boolean {
+	return data.keycordon?.defaultOn === 'force' || data.keycordon?.forced === true;
 }
 
 /**
@@ -155,16 +167,32 @@ function fullUrlSwitch(): HTMLElement {
 	]);
 }
 
-/** 「KeyCordon 隐私保护」开关（仅在后端下发 keycordon 字段时渲染） */
-function keycordonSwitch(): HTMLElement {
+/**
+ * 「KeyCordon 隐私保护」开关（仅在后端下发 keycordon 字段时渲染）
+ *
+ * 强制模式下仍然渲染，但只读：不带 change 监听、`disabled` 让浏览器拒绝
+ * 键盘与指针操作，样式上加 `.switch-locked` 让「不可操作」看得出来。
+ */
+function keycordonSwitch(data: PortalData): HTMLElement {
+	const forced = isKeycordonForced(data);
 	const input = el('input', { class: 'switch-input', type: 'checkbox' }) as HTMLInputElement;
-	input.checked = useKeycordon === true;
-	input.addEventListener('change', () => {
-		useKeycordon = input.checked;
-		saveKeycordonPreference(useKeycordon);
-		applyUrls();
-	});
-	return el('label', { class: 'switch', title: t('keycordonHint') }, [
+	input.checked = forced || useKeycordon === true;
+	if (forced) {
+		input.disabled = true;
+		input.setAttribute('aria-readonly', 'true');
+	}
+	else {
+		input.addEventListener('change', () => {
+			useKeycordon = input.checked;
+			saveKeycordonPreference(useKeycordon);
+			applyUrls();
+		});
+	}
+	const attrs: Record<string, string> = {
+		class: forced ? 'switch switch-locked' : 'switch',
+		title: t(forced ? 'keycordonForcedHint' : 'keycordonHint'),
+	};
+	return el('label', attrs, [
 		input,
 		el('span', { class: 'switch-track' }),
 		el('span', { class: 'switch-text' }, [t('keycordonToggle')]),
@@ -272,7 +300,7 @@ function callSection(data: PortalData): HTMLElement {
 	// 两个开关放在同一容器里，窄屏时整组换到独立一行
 	const switches = el('div', { class: 'portal-label-extra switch-group' });
 	if (data.keycordon) {
-		switches.append(keycordonSwitch());
+		switches.append(keycordonSwitch(data));
 	}
 	switches.append(fullUrlSwitch());
 

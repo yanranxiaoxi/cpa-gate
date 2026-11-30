@@ -431,6 +431,23 @@ main.container {
 	border-color: var(--accent);
 }
 
+/*
+ * 只读开关：强制配置下用户改不了，仍要能看出当前是「开」。
+ * 用 cursor 与不透明度表达不可操作，而不是把它画成关闭态——那样会误导。
+ */
+.switch-locked {
+	cursor: default;
+	opacity: 0.75;
+}
+
+.switch-locked:hover .switch-track {
+	border-color: var(--accent);
+}
+
+.switch-locked .switch-input:focus-visible + .switch-track {
+	outline: none;
+}
+
 /* 标签右侧的协议/客户端环境变量提示 */
 .portal-hint {
 	font-size: 0.7rem;

@@ -146,9 +146,18 @@ When enabled, the endpoint section gains a **KeyCordon privacy** switch (left of
 | --- | --- | --- |
 | `KEYCORDON_ENABLED` | `false` | Set to `true` to make `/api/portal` include the KeyCordon addresses and the page render the switch |
 | `KEYCORDON_URL` | — | The **externally reachable** KeyCordon address clients will use, e.g. `https://kc.example.com`. Required when enabled; display only, the server never connects to it |
-| `KEYCORDON_DEFAULT_ON` | `false` | Initial state of the switch; once the user toggles it, `localStorage` takes precedence |
+| `KEYCORDON_DEFAULT_ON` | `false` | Switch state: `false` / `true` are the initial value (then `localStorage` takes over); `force` keeps it on and renders the switch read-only |
 
 When the integration is disabled, `/api/portal` omits the `keycordon` field entirely and the page stays identical to the pre-integration behaviour.
+
+#### Forcing the integration (`KEYCORDON_DEFAULT_ON=force`)
+
+Setting `KEYCORDON_DEFAULT_ON` to `force` means **every request must go through KeyCordon**:
+
+- The **KeyCordon privacy** switch is still shown, but it is **read-only**: it cannot be clicked or toggled from the keyboard, its tooltip says the server forced it, and any value already in `localStorage` is ignored.
+- There is no direct address to fall back to, so `CPA_API_BASE_URL` is ignored and `KEYCORDON_URL` becomes the only displayed base.
+- `KEYCORDON_URL` and `KEYCORDON_MASTER_KEY` are both **required**; the container refuses to start without them. Skipping that check would show users an address that cannot work by design.
+- To roll back, set it to `false`; the `force` mode never overwrites what the user chose.
 
 `KEYCORDON_URL` is only format-checked (http/https); reachability is never probed, so a misconfiguration shows up as "the address copies fine but nothing answers". A loopback value (`localhost` / `127.0.0.1`) logs a warning at startup, because clients cannot reach the server's own loopback address.
 
@@ -221,7 +230,7 @@ kc.example.com {
 #### Rollout and troubleshooting
 
 - To observe before enforcing: mount a configuration over `/etc/keycordon/config.yaml` and set `mode: observe` (log detections, rewrite nothing); switch back to `enforce` once the detections are trusted.
-- To roll back: set `KEYCORDON_DEFAULT_ON=false`; users return to the direct addresses while keycordon keeps logging.
+- To roll back: set `KEYCORDON_DEFAULT_ON=false` (or change `force` back to `false` to lift the override); users return to the direct addresses while keycordon keeps logging.
 - Request bodies over 8 MiB (for example several images in one request) receive a 413 and are **not** passed through. Mount a configuration with a larger `limits.max_body_bytes` if required, keeping in mind that memory is roughly "concurrency × `max_decoded_bytes`".
 - Health check: `curl http://127.0.0.1:8318/_keycordon/healthz` returns the version, mode and master-key fingerprint (no authentication required).
 - If either process exits, the whole container exits (fail fast), so the switch can never report "on" while nothing is listening.

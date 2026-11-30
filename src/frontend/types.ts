@@ -77,8 +77,16 @@ export interface KeycordonConfig {
 	callUrl: string;
 	/** KeyCordon 外部地址的各协议调用地址 */
 	endpoints: Endpoints;
-	/** 开关首次默认状态；用户手动切换后以 localStorage 为准 */
-	defaultOn: boolean;
+	/**
+	 * 开关状态
+	 *
+	 * - `true`：首次默认开启，用户可以关掉（之后以 localStorage 为准）
+	 * - `false`：首次默认关闭，用户可以打开
+	 * - `'force'`：恒为开启，开关渲染成只读，localStorage 被忽略
+	 */
+	defaultOn: boolean | 'force';
+	/** 等价于 `defaultOn === 'force'`，保留以便旧客户端读取 */
+	forced?: boolean;
 }
 
 /** 带业务信息的请求错误 */

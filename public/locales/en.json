@@ -41,6 +41,7 @@
 	"fullUrlHint": "Show the complete API path instead of the base URL",
 	"keycordonToggle": "KeyCordon privacy",
 	"keycordonHint": "When on, the endpoints above point at the KeyCordon proxy, which replaces secrets in requests with placeholders",
+	"keycordonForcedHint": "Forced on by the server; all requests go through the KeyCordon proxy",
 	"models": "Available models",
 	"copy": "Copy",
 	"copied": "Copied",

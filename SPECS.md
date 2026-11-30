@@ -327,12 +327,13 @@ ALLOWED_USERS=0f8fad5b-d9cb-469f-a165-70867728950e,email:contractor@example.com,
 | --- | --- | --- | --- |
 | `KEYCORDON_ENABLED` | 否 | `false` | `true` 时 `/api/portal` 下发 `keycordon` 字段，页面渲染开关 |
 | `KEYCORDON_URL` | 启用时必填 | — | KeyCordon 的外部暴露地址；仅用于展示，服务端不连接它 |
-| `KEYCORDON_DEFAULT_ON` | 否 | `false` | 开关的首次默认状态；用户切换后以 `localStorage` 为准 |
+| `KEYCORDON_DEFAULT_ON` | 否 | `false` | `false` / `true`：开关首次默认状态，用户切换后以 `localStorage` 为准；`force`：恒为开，开关只读，忽略 `localStorage` |
 
 启动期校验：
 
 - `KEYCORDON_ENABLED` 为假时其余字段忽略，`url` 允许为空（基础镜像行为完全不变）。
 - 为真且 `KEYCORDON_URL` 为空 → 抛错退出。
+- `KEYCORDON_DEFAULT_ON=force` 时额外要求 `KEYCORDON_MASTER_KEY`，并且 `CPA_API_BASE_URL` 被忽略（不存在直连地址可展示）。此时 `enabled` 仍需为真；集成关闭时 `force` 不产生任何副作用。
 - `KEYCORDON_URL` 必须能被 `new URL()` 解析且协议为 `http:` / `https:`，否则抛错。
 - 末尾斜杠会被去掉，避免下发 `https://kc.example.com//v1`。
 - 回环地址（`localhost` / `127.0.0.1` / `::1`）只告警不阻止启动：客户端访问不到服务端视角的回环地址，但容器编排里可能出现自引用域名。

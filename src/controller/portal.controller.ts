@@ -84,6 +84,8 @@ function keycordonData() {
 		callUrl: kcEndpoints.openai.base,
 		endpoints: kcEndpoints,
 		defaultOn: CONFIG.keycordon.defaultOn,
+		// 已废弃：改用 defaultOn === 'force'。保留一版以兼容仍读旧字段的前端缓存
+		forced: CONFIG.keycordon.forced,
 	};
 }
 

@@ -145,9 +145,18 @@ CLIProxyAPI 在同一端口上提供多套兼容协议，页面会全部列出�
 | --- | --- | --- |
 | `KEYCORDON_ENABLED` | `false` | 设为 `true` 时启用集成：`/api/portal` 下发 KeyCordon 地址，页面渲染开关 |
 | `KEYCORDON_URL` | — | KeyCordon 的**外部访问地址**（客户端实际访问的地址），如 `https://kc.example.com`。启用时必填，仅用于展示，服务端不会连接该地址 |
-| `KEYCORDON_DEFAULT_ON` | `false` | 开关的**初始**状态；用户手动切换后以浏览器 `localStorage` 为准 |
+| `KEYCORDON_DEFAULT_ON` | `false` | 开关状态：`false` / `true` 是**初始**值，用户手动切换后以 `localStorage` 为准；`force` 则恒为开且开关只读 |
 
 未启用集成时，`/api/portal` 完全不下发 `keycordon` 字段，页面与集成前保持一致。
+
+#### 强制启用（`KEYCORDON_DEFAULT_ON=force`）
+
+将 `KEYCORDON_DEFAULT_ON` 设为 `force` 时，**所有请求都必须经过 KeyCordon**：
+
+- 页面仍然显示「KeyCordon 隐私保护」开关，但处于**只读**状态（无法点击、无法用键盘切换），刚性提示说明已被服务端强制；localStorage 里的旧偏好被忽略。
+- 因为不存在「直连地址」这个选项，`CPA_API_BASE_URL` 被忽略，`KEYCORDON_URL` 成为唯一的展示基址。
+- `KEYCORDON_URL` 与 `KEYCORDON_MASTER_KEY` 在此模式下**必填**，缺任一项容器拒绝启动。不设这道校验的话，用户会看到一个按设计就无法访问的地址。
+- 回退时改回 `false` 即可；用户的 `localStorage` 偏好不会被 `force` 覆写。
 
 `KEYCORDON_URL` 仅做格式校验（必须为 http/https），不会探测可达性，因此配置错误表现为「地址可复制但无法连接」。填写回环地址（`localhost` / `127.0.0.1`）时启动日志会给出告警，因为客户端无法访问服务端视角的回环地址。
 
@@ -220,7 +229,7 @@ kc.example.com {
 #### 灰度与排障
 
 - 需要先观察再启用时：挂载自定义配置覆盖 `/etc/keycordon/config.yaml`，将 `mode` 设为 `observe`（仅记录命中，不做改写），确认无误报后再改回 `enforce`。
-- 需要回退时：将 `KEYCORDON_DEFAULT_ON` 设为 `false`，用户回到直连地址，keycordon 继续保留日志。
+- 需要回退时：将 `KEYCORDON_DEFAULT_ON` 设为 `false`（若原本是 `force`，改回 `false` 即可解除强制），用户回到直连地址，keycordon 继续保留日志。
 - 请求体超过 8 MiB（例如单次请求携带多张图片）会返回 413 且**不会透传**；如需放宽，挂载配置调大 `limits.max_body_bytes`，并注意内存约为「并发数 × `max_decoded_bytes`」。
 - 健康检查：`curl http://127.0.0.1:8318/_keycordon/healthz` 返回版本、模式与主密钥指纹（免鉴权）。
 - 任一进程退出时容器整体退出（fail fast），避免出现「开关显示已启用但实际未生效」的状态。

@@ -52,7 +52,7 @@
 | --- | --- | --- | --- |
 | `KEYCORDON_ENABLED` | 否 | `false` | `true` 时启用集成：`/api/portal` 下发 KeyCordon 地址，页面显示开关 |
 | `KEYCORDON_URL` | 启用时必填 | — | KeyCordon 的**外部暴露地址**（客户端实际访问的地址），如 `https://kc.example.com`。仅用于展示，服务端不会去连接它 |
-| `KEYCORDON_DEFAULT_ON` | 否 | `false` | 页面开关的**首次**默认状态；用户手动切换后以 localStorage 为准 |
+| `KEYCORDON_DEFAULT_ON` | 否 | `false` | `false` / `true`：页面开关的**首次**默认状态，用户手动切换后以 localStorage 为准；`force`：恒为开，开关渲染为只读，忽略 localStorage，并且忽略 `CPA_API_BASE_URL` |
 
 ### 1.2 `-keycordon` 镜像额外读取
 
@@ -80,12 +80,15 @@ const envFlag = (name: string) => process.env[name] === 'true' || process.env[na
  * 只在 `KEYCORDON_ENABLED` 为真时校验：未启用时允许留空，
  * 这样基础镜像的用户完全不需要关心这三个变量。
  */
-function resolveKeycordon(): { enabled: boolean; url: string; defaultOn: boolean } {
+function resolveKeycordon(): {
+	enabled: boolean; url: string; defaultOn: boolean | 'force'; forced: boolean;
+} {
 	const enabled = envFlag('KEYCORDON_ENABLED');
-	const defaultOn = envFlag('KEYCORDON_DEFAULT_ON');
+	const defaultOn = parseKeycordonDefaultOn();   // 'force' 原样保留
 	if (!enabled) {
-		return { enabled: false, url: '', defaultOn };
+		return { enabled: false, url: '', defaultOn, forced: false };
 	}
+	const forced = defaultOn === 'force';
 	const url = trimSlash(validateEnvVar('KEYCORDON_URL', process.env.KEYCORDON_URL));
 	let parsed: URL;
 	try {
@@ -97,7 +100,10 @@ function resolveKeycordon(): { enabled: boolean; url: string; defaultOn: boolean
 	if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
 		throw new Error(`Invalid environment variable KEYCORDON_URL: only http/https allowed, got ${parsed.protocol}`);
 	}
-	return { enabled, url, defaultOn };
+	if (forced && !process.env.KEYCORDON_MASTER_KEY) {
+		throw new Error('KEYCORDON_MASTER_KEY is required when KEYCORDON_DEFAULT_ON=force');
+	}
+	return { enabled, url, defaultOn, forced };
 }
 ```
 
@@ -107,6 +113,7 @@ function resolveKeycordon(): { enabled: boolean; url: string; defaultOn: boolean
 
 1. `enabled === false` → 其余字段忽略，`url` 允许为空（基础镜像的行为完全不变）；
 2. `enabled === true` 且 `url` 为空 → 抛错退出，信息写明 `Required environment variable KEYCORDON_URL is not set`；
+2b. `defaultOn === 'force'` 且 `KEYCORDON_MASTER_KEY` 为空 → 抛错退出，信息写明 `KEYCORDON_MASTER_KEY is required when KEYCORDON_DEFAULT_ON=force`。强制模式下 KeyCordon 是唯一入口，没有主密钥它根本起不来；
 3. `url` 必须能被 `new URL()` 解析且协议为 `http:` / `https:`，否则抛错；
 4. 末尾斜杠用既有的 `trimSlash()` 去掉，避免下发 `https://kc.example.com//v1`；
 5. 回环地址（`localhost` / `127.0.0.1` / `::1` / `[::1]`）只打 **warn**，不阻止启动：客户端无法访问回环地址，通常说明配错了，但容器编排里可能出现自引用域名，硬拦会把合法部署挡在门外。
@@ -877,7 +884,16 @@ KEYCORDON_MASTER_KEY=
 - [ ] 三个 deep link 的 `id` 随域名变化（KeyCordon 域名与 CPA 域名不同 → 两个独立条目）
 - [ ] 375px 宽度下：两个开关换到独立一行，不挤压、不溢出
 
-### 7.3 `-keycordon` 镜像
+### 7.3 强制模式（`KEYCORDON_DEFAULT_ON=force`）
+
+- [ ] 缺 `KEYCORDON_URL` → 启动失败；缺 `KEYCORDON_MASTER_KEY` → 启动失败，且错误信息点名了 `KEYCORDON_DEFAULT_ON=force`
+- [ ] `CPA_API_BASE_URL` 设为一个明显不同的值，页面仍只展示 `KEYCORDON_URL`
+- [ ] 开关仍然出现且显示为「开」，但**点不动**（单击、键盘都无效），tooltip 提示已被服务端强制
+- [ ] 先以 `false` 访问、关掉开关（localStorage `cpa-keycordon=0`），再改为 `force` 刷新 → 开关为开，地址为 KeyCordon
+- [ ] 将 `force` 改回 `false` 后刷新 → 恢复可操作，且之前存的 `cpa-keycordon=0` 生效
+- [ ] `KEYCORDON_ENABLED=false` 与 `force` 同时存在 → 不报错，`CPA_API_BASE_URL` 仍然生效
+
+### 7.4 `-keycordon` 镜像
 
 - [ ] 镜像 tag 形如 `latest-keycordon`，同时推到 Docker Hub 与 GitLab Registry
 - [ ] `docker inspect` 可见 `Config.ExposedPorts` 含 `3001/tcp` 与 `8318/tcp`
@@ -891,7 +907,7 @@ KEYCORDON_MASTER_KEY=
 - [ ] 通过 8318 发一次真实 LLM 请求，上游收到占位符、客户端拿回原文（`mode: observe` 亦可验证检测生效）
 - [ ] `HEALTHCHECK` 在 keycordon 挂掉后把容器标记为 unhealthy
 
-### 7.4 CI
+### 7.5 CI
 
 - [ ] 软件包仓库无发布版本时 job 失败并给出明确信息
 - [ ] 下载到的是 `linux_amd64`（`file` 显示 ELF x86-64）
