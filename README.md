@@ -146,18 +146,21 @@ When enabled, the endpoint section gains a **KeyCordon privacy** switch (left of
 | --- | --- | --- |
 | `KEYCORDON_ENABLED` | `false` | Set to `true` to make `/api/portal` include the KeyCordon addresses and the page render the switch |
 | `KEYCORDON_URL` | — | The **externally reachable** KeyCordon address clients will use, e.g. `https://kc.example.com`. Required when enabled; display only, the server never connects to it |
-| `KEYCORDON_DEFAULT_ON` | `false` | Switch state: `false` / `true` are the initial value (then `localStorage` takes over); `force` keeps it on and renders the switch read-only |
+| `KEYCORDON_DEFAULT_ON` | `false` | Switch state: `false` / `true` are the initial value (then `localStorage` takes over); `force` keeps it on and renders the switch read-only. Any other value aborts startup |
 
 When the integration is disabled, `/api/portal` omits the `keycordon` field entirely and the page stays identical to the pre-integration behaviour.
 
-#### Forcing the integration (`KEYCORDON_DEFAULT_ON=force`)
+#### Pinning the KeyCordon address (`KEYCORDON_DEFAULT_ON=force`)
 
-Setting `KEYCORDON_DEFAULT_ON` to `force` means **every request must go through KeyCordon**:
+Setting `KEYCORDON_DEFAULT_ON` to `force` makes KeyCordon the only base the page offers:
 
-- The **KeyCordon privacy** switch is still shown, but it is **read-only**: it cannot be clicked or toggled from the keyboard, its tooltip says the server forced it, and any value already in `localStorage` is ignored.
-- There is no direct address to fall back to, so `CPA_API_BASE_URL` is ignored and `KEYCORDON_URL` becomes the only displayed base.
-- `KEYCORDON_URL` and `KEYCORDON_MASTER_KEY` are both **required**; the container refuses to start without them. Skipping that check would show users an address that cannot work by design.
+- The **KeyCordon privacy** switch is still shown, but it is **read-only**: it cannot be clicked or toggled from the keyboard, its tooltip says the server pinned it, and any value already in `localStorage` is ignored.
+- Because the direct address is no longer displayed, `CPA_API_BASE_URL` is ignored and `KEYCORDON_URL` becomes the only displayed base.
+- `KEYCORDON_URL` and `KEYCORDON_MASTER_KEY` are both **required**; the container refuses to start without them. The read-only switch pins users to that address, and without a master key keycordon cannot run — failing at startup beats a 502 for everyone.
 - To roll back, set it to `false`; the `force` mode never overwrites what the user chose.
+- Only `true`, `false`, `1`, `0` and `force` are accepted; anything else (including `Force` or `YES`) aborts startup. This is a tri-state setting and values are not normalised — a misspelt `force` silently degrading to "the user may switch it off" would make the policy useless.
+
+> **`force` affects display only; it does not enforce traffic.** cpa-gate proxies nothing, so a direct address a client already holds keeps working. To route all traffic through KeyCordon, stop exposing the direct endpoint at the reverse proxy in front of KeyCordon, or restrict origins on the CLIProxyAPI side.
 
 `KEYCORDON_URL` is only format-checked (http/https); reachability is never probed, so a misconfiguration shows up as "the address copies fine but nothing answers". A loopback value (`localhost` / `127.0.0.1`) logs a warning at startup, because clients cannot reach the server's own loopback address.
 

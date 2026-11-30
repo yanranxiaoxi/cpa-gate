@@ -74,6 +74,13 @@
 /** 布尔型环境变量：与既有 OIDC_ALLOW_INSECURE 保持同一约定 */
 const envFlag = (name: string) => process.env[name] === 'true' || process.env[name] === '1';
 
+/** 接受的取值 → 归一化结果；不在此表内的一律报错 */
+const KEYCORDON_DEFAULT_ON_VALUES = {
+	'': false, '0': false, 'false': false,
+	'1': true, 'true': true,
+	'force': 'force',
+};
+
 /**
  * KeyCordon 集成的展示地址
  *
@@ -81,12 +88,12 @@ const envFlag = (name: string) => process.env[name] === 'true' || process.env[na
  * 这样基础镜像的用户完全不需要关心这三个变量。
  */
 function resolveKeycordon(): {
-	enabled: boolean; url: string; defaultOn: boolean | 'force'; forced: boolean;
+	enabled: boolean; url: string; defaultOn: boolean | 'force';
 } {
 	const enabled = envFlag('KEYCORDON_ENABLED');
-	const defaultOn = parseKeycordonDefaultOn();   // 'force' 原样保留
+	const defaultOn = parseKeycordonDefaultOn();   // 未知取值直接抛错
 	if (!enabled) {
-		return { enabled: false, url: '', defaultOn, forced: false };
+		return { enabled: false, url: '', defaultOn };
 	}
 	const forced = defaultOn === 'force';
 	const url = trimSlash(validateEnvVar('KEYCORDON_URL', process.env.KEYCORDON_URL));
@@ -103,7 +110,7 @@ function resolveKeycordon(): {
 	if (forced && !process.env.KEYCORDON_MASTER_KEY) {
 		throw new Error('KEYCORDON_MASTER_KEY is required when KEYCORDON_DEFAULT_ON=force');
 	}
-	return { enabled, url, defaultOn, forced };
+	return { enabled, url, defaultOn };
 }
 ```
 
@@ -113,7 +120,8 @@ function resolveKeycordon(): {
 
 1. `enabled === false` → 其余字段忽略，`url` 允许为空（基础镜像的行为完全不变）；
 2. `enabled === true` 且 `url` 为空 → 抛错退出，信息写明 `Required environment variable KEYCORDON_URL is not set`；
-2b. `defaultOn === 'force'` 且 `KEYCORDON_MASTER_KEY` 为空 → 抛错退出，信息写明 `KEYCORDON_MASTER_KEY is required when KEYCORDON_DEFAULT_ON=force`。强制模式下 KeyCordon 是唯一入口，没有主密钥它根本起不来；
+2b. `defaultOn === 'force'` 且 `KEYCORDON_MASTER_KEY` 为空 → 抛错退出，信息写明 `KEYCORDON_MASTER_KEY is required when KEYCORDON_DEFAULT_ON=force`。只读开关会把用户锁在 `KEYCORDON_URL` 上，而没有主密钥 KeyCordon 起不来；
+2c. `KEYCORDON_DEFAULT_ON` 只接受 `''` / `0` / `false` / `1` / `true` / `force`，其余值（含 `Force`、`FORCE`、`yes`）一律抛错。三态变量不做归一化：`force` 拼错若静默退化成「用户可自行关闭」，部署方会以为强制生效而实际没有；
 3. `url` 必须能被 `new URL()` 解析且协议为 `http:` / `https:`，否则抛错；
 4. 末尾斜杠用既有的 `trimSlash()` 去掉，避免下发 `https://kc.example.com//v1`；
 5. 回环地址（`localhost` / `127.0.0.1` / `::1` / `[::1]`）只打 **warn**，不阻止启动：客户端无法访问回环地址，通常说明配错了，但容器编排里可能出现自引用域名，硬拦会把合法部署挡在门外。
@@ -159,7 +167,7 @@ function endpoints(base: string = CONFIG.cpa.apiBaseUrl) {
   "keycordon": {
     "callUrl": "https://kc.example.com/v1",
     "endpoints": { "openai": {…}, "anthropic": {…}, "gemini": {…} },
-    "defaultOn": false
+    "defaultOn": false   // false | true | "force"
   }
 }
 ```
@@ -182,8 +190,8 @@ export interface KeycordonConfig {
     callUrl: string;
     /** KeyCordon 外部地址的各协议调用地址 */
     endpoints: Endpoints;
-    /** 开关首次默认状态；用户手动切换后以 localStorage 为准 */
-    defaultOn: boolean;
+    /** 开关状态：true / false 为首次默认值；'force' 表示恒为开且开关只读 */
+    defaultOn: boolean | 'force';
 }
 
 export interface PortalData {
@@ -283,8 +291,12 @@ function resolveKeycordon(data: PortalData): boolean {
     if (!data.keycordon) {
         return false;                       // 后端未启用
     }
+    if (data.keycordon.defaultOn === 'force') {
+        useKeycordon = true;                // 强制：忽略 localStorage
+        return true;
+    }
     if (useKeycordon === null) {
-        useKeycordon = data.keycordon.defaultOn;
+        useKeycordon = data.keycordon.defaultOn === true;
     }
     return useKeycordon;
 }
@@ -892,6 +904,8 @@ KEYCORDON_MASTER_KEY=
 - [ ] 先以 `false` 访问、关掉开关（localStorage `cpa-keycordon=0`），再改为 `force` 刷新 → 开关为开，地址为 KeyCordon
 - [ ] 将 `force` 改回 `false` 后刷新 → 恢复可操作，且之前存的 `cpa-keycordon=0` 生效
 - [ ] `KEYCORDON_ENABLED=false` 与 `force` 同时存在 → 不报错，`CPA_API_BASE_URL` 仍然生效
+- [ ] `KEYCORDON_DEFAULT_ON` 写成 `Force` / `FORCE` / `yes` → 启动失败，错误信息列出允许的取值
+- [ ] `/api/portal` 的 `keycordon` 只含 `callUrl` / `endpoints` / `defaultOn`，**没有** `forced` 字段
 
 ### 7.4 `-keycordon` 镜像
 
@@ -962,8 +976,8 @@ KEYCORDON_MASTER_KEY=
 
 1. **配置与后端**：`config.ts` → `portal.controller.ts` → `types.ts`（此时可用 curl 验证 `/api/portal` 的 JSON）
 2. **前端显示**：`portal.ts` 的地址矩阵 + 开关 + deep link + CSS + i18n（本地起服务验收 7.2）
-3. **镜像**：`Dockerfile.keycordon` + `entrypoint.sh` + `config.yaml`（本地 `podman build` 验收 7.3；构建时需先手动下载二进制放到 `keycordon-integration/keycordon-linux-amd64`）
-4. **CI**：`.gitlab-ci.yml` + `.gitignore`（验收 7.4）
+3. **镜像**：`Dockerfile.keycordon` + `entrypoint.sh` + `config.yaml`（本地 `podman build` 验收 7.4；构建时需先手动下载二进制放到 `keycordon-integration/keycordon-linux-amd64`）
+4. **CI**：`.gitlab-ci.yml` + `.gitignore`（验收 7.5）
 5. **文档**：`.env.example` → README ×2 → SPECS
 
 ---

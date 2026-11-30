@@ -85,8 +85,6 @@ export interface KeycordonConfig {
 	 * - `'force'`：恒为开启，开关渲染成只读，localStorage 被忽略
 	 */
 	defaultOn: boolean | 'force';
-	/** 等价于 `defaultOn === 'force'`，保留以便旧客户端读取 */
-	forced?: boolean;
 }
 
 /** 带业务信息的请求错误 */

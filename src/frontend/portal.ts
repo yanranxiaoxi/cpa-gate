@@ -81,8 +81,8 @@ function saveKeycordonPreference(value: boolean): void {
 /**
  * 定下本次渲染使用的 KeyCordon 开关状态
  *
- * 强制模式下恒为开启且忽略 localStorage：部署方要求所有流量经过 KeyCordon，
- * 一个关掉的开关会把用户指向一个按设计不该服务的地址。
+ * 强制模式下恒为开启且忽略 localStorage：页面此时只提供 KeyCordon 地址，
+ * 一个关掉的开关会把用户指向一个按设计不该展示的地址。
  * 其余情况：用户从未选择过时采用服务端下发的 `defaultOn`；
  * 服务端未启用集成时恒为关闭。
  */
@@ -101,9 +101,9 @@ function resolveKeycordon(data: PortalData): boolean {
 	return useKeycordon;
 }
 
-/** 服务端是否强制启用 KeyCordon */
+/** 服务端是否强制把开关固定为开启 */
 function isKeycordonForced(data: PortalData): boolean {
-	return data.keycordon?.defaultOn === 'force' || data.keycordon?.forced === true;
+	return data.keycordon?.defaultOn === 'force';
 }
 
 /**

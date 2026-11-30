@@ -145,18 +145,21 @@ CLIProxyAPI 在同一端口上提供多套兼容协议，页面会全部列出�
 | --- | --- | --- |
 | `KEYCORDON_ENABLED` | `false` | 设为 `true` 时启用集成：`/api/portal` 下发 KeyCordon 地址，页面渲染开关 |
 | `KEYCORDON_URL` | — | KeyCordon 的**外部访问地址**（客户端实际访问的地址），如 `https://kc.example.com`。启用时必填，仅用于展示，服务端不会连接该地址 |
-| `KEYCORDON_DEFAULT_ON` | `false` | 开关状态：`false` / `true` 是**初始**值，用户手动切换后以 `localStorage` 为准；`force` 则恒为开且开关只读 |
+| `KEYCORDON_DEFAULT_ON` | `false` | 开关状态：`false` / `true` 是**初始**值，用户手动切换后以 `localStorage` 为准；`force` 则恒为开且开关只读。其它取值启动即报错 |
 
 未启用集成时，`/api/portal` 完全不下发 `keycordon` 字段，页面与集成前保持一致。
 
-#### 强制启用（`KEYCORDON_DEFAULT_ON=force`）
+#### 固定为 KeyCordon 地址（`KEYCORDON_DEFAULT_ON=force`）
 
-将 `KEYCORDON_DEFAULT_ON` 设为 `force` 时，**所有请求都必须经过 KeyCordon**：
+将 `KEYCORDON_DEFAULT_ON` 设为 `force` 时，页面只提供 KeyCordon 这一个基址：
 
-- 页面仍然显示「KeyCordon 隐私保护」开关，但处于**只读**状态（无法点击、无法用键盘切换），刚性提示说明已被服务端强制；localStorage 里的旧偏好被忽略。
-- 因为不存在「直连地址」这个选项，`CPA_API_BASE_URL` 被忽略，`KEYCORDON_URL` 成为唯一的展示基址。
-- `KEYCORDON_URL` 与 `KEYCORDON_MASTER_KEY` 在此模式下**必填**，缺任一项容器拒绝启动。不设这道校验的话，用户会看到一个按设计就无法访问的地址。
+- 「KeyCordon 隐私保护」开关仍然显示，但处于**只读**状态（无法点击、无法用键盘切换），悬停提示说明已被服务端固定；`localStorage` 里的旧偏好被忽略。
+- 因为不再展示直连地址，`CPA_API_BASE_URL` 被忽略，`KEYCORDON_URL` 成为唯一的展示基址。
+- `KEYCORDON_URL` 与 `KEYCORDON_MASTER_KEY` 在此模式下**必填**，缺任一项容器拒绝启动。只读开关会把用户锁在该地址上，而没有主密钥 KeyCordon 无法工作，与其让所有人遇到 502 不如启动时就失败。
 - 回退时改回 `false` 即可；用户的 `localStorage` 偏好不会被 `force` 覆写。
+- `KEYCORDON_DEFAULT_ON` 只接受 `true` / `false` / `1` / `0` / `force`，其余值（含 `Force`、`YES`）启动即报错。这是三态开关，不做大小写归一化——拼错若静默退化成「用户可自行关闭」，会让强制形同虚设。
+
+> **`force` 只影响页面展示，不构成流量层面的强制。** cpa-gate 不代理任何请求，用户手里已有的直连地址仍然可用。若确实要求所有流量经过 KeyCordon，需要在 KeyCordon 之前的反向代理上停止暴露直连入口，或直接在 CLIProxyAPI 侧限制来源。
 
 `KEYCORDON_URL` 仅做格式校验（必须为 http/https），不会探测可达性，因此配置错误表现为「地址可复制但无法连接」。填写回环地址（`localhost` / `127.0.0.1`）时启动日志会给出告警，因为客户端无法访问服务端视角的回环地址。
 

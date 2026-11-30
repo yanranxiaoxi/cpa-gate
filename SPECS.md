@@ -327,13 +327,15 @@ ALLOWED_USERS=0f8fad5b-d9cb-469f-a165-70867728950e,email:contractor@example.com,
 | --- | --- | --- | --- |
 | `KEYCORDON_ENABLED` | 否 | `false` | `true` 时 `/api/portal` 下发 `keycordon` 字段，页面渲染开关 |
 | `KEYCORDON_URL` | 启用时必填 | — | KeyCordon 的外部暴露地址；仅用于展示，服务端不连接它 |
-| `KEYCORDON_DEFAULT_ON` | 否 | `false` | `false` / `true`：开关首次默认状态，用户切换后以 `localStorage` 为准；`force`：恒为开，开关只读，忽略 `localStorage` |
+| `KEYCORDON_DEFAULT_ON` | 否 | `false` | `false` / `true`：开关首次默认状态，用户切换后以 `localStorage` 为准；`force`：恒为开，开关只读，忽略 `localStorage`。只接受 `''`/`0`/`false`/`1`/`true`/`force`，其余值启动报错 |
 
 启动期校验：
 
 - `KEYCORDON_ENABLED` 为假时其余字段忽略，`url` 允许为空（基础镜像行为完全不变）。
 - 为真且 `KEYCORDON_URL` 为空 → 抛错退出。
-- `KEYCORDON_DEFAULT_ON=force` 时额外要求 `KEYCORDON_MASTER_KEY`，并且 `CPA_API_BASE_URL` 被忽略（不存在直连地址可展示）。此时 `enabled` 仍需为真；集成关闭时 `force` 不产生任何副作用。
+- `KEYCORDON_DEFAULT_ON` 只接受 `''` / `0` / `false` / `1` / `true` / `force`，其余值（含 `Force`、`FORCE`、`yes`）一律抛错。三态变量不做大小写或同义词归一化：`force` 拼错若静默退化成「用户可自行关闭」，会让强制策略静默失效。
+- `KEYCORDON_DEFAULT_ON=force` 时额外要求 `KEYCORDON_MASTER_KEY`，并且 `CPA_API_BASE_URL` 被忽略（不再展示直连地址）。此时 `enabled` 仍需为真；集成关闭时 `force` 不产生任何副作用。
+- `force` **只影响页面展示**：cpa-gate 不代理请求，用户已持有的直连地址仍然可用。要真正做到「所有流量经过 KeyCordon」，需在 KeyCordon 之前的反向代理上停止暴露直连入口，或在 CLIProxyAPI 侧限制来源。
 - `KEYCORDON_URL` 必须能被 `new URL()` 解析且协议为 `http:` / `https:`，否则抛错。
 - 末尾斜杠会被去掉，避免下发 `https://kc.example.com//v1`。
 - 回环地址（`localhost` / `127.0.0.1` / `::1`）只告警不阻止启动：客户端访问不到服务端视角的回环地址，但容器编排里可能出现自引用域名。
@@ -660,6 +662,8 @@ Cookie: cpa_session=...
 }
 ```
 
+`defaultOn` 取值为 `false` / `true` / `"force"`。`"force"` 表示页面只展示 KeyCordon 地址、开关只读且忽略 `localStorage`；它只影响展示，不构成流量强制。
+
 `keycordon.endpoints` 由同一个 `endpoints(base)` 函数以 `KEYCORDON_URL` 为根推导，路径规则与直连地址完全一致，不重复实现。
 
 失败场景：
@@ -788,7 +792,7 @@ Key 创建失败但用户资格正常时：
 - 已登录：只显示上述三块内容，不增加统计、图表、导航。
 - 「调用地址」区块右上角提供 **完整 URL** 开关：关闭（默认）显示客户端环境变量该填的基址，打开显示可直接调用的完整接口路径；状态保存在 `localStorage`（键 `cpa-full-url`），并作用于该区块内的所有地址。复制按钮复制当前显示的内容。
 - 启用 KeyCordon 时，**完整 URL** 左侧再多一个 **KeyCordon 隐私保护** 开关（`localStorage` 键 `cpa-keycordon`）：
-  - 三态：`true` / `false` / 未选择。未选择时采用服务端下发的 `defaultOn`；一旦用户切换过就以 `localStorage` 为准，环境变量只作首次默认值。
+  - 四态：`true` / `false` / 未选择 / 服务端强制（`defaultOn === 'force'`）。未选择时采用服务端下发的 `defaultOn`；一旦用户切换过就以 `localStorage` 为准，环境变量只作首次默认值。强制态下开关渲染为只读（`disabled` + `.switch-locked`），忽略 `localStorage`，地址恒为 KeyCordon。
   - 打开时三条调用地址与「快速配置」的 Deep Link 全部切换到 KeyCordon 地址；关闭时回到直连地址。
   - 两个开关正交：地址元素同时保存「直连 / KeyCordon」×「基址 / 完整路径」四种组合（`data-base` / `data-full` / `data-kc-base` / `data-kc-full`），切换时只改文本、不重建 DOM。
   - 两个开关在 ≤720px 时整组换到独立一行。
@@ -1059,6 +1063,31 @@ const STATIC_PATH_REGEX = /(?!\/api(?:\/|$)).*/;
     "fix": "eslint --fix"
   }
 }
+```
+
+### 9.5 前端产物哈希与提交规则（实现者与 AI 都要遵守）
+
+前端脚本文件名带内容哈希（`main-<hash>.js`），由 `config/esbuild.prod.ts` 生成并回写两个引用点：
+
+| 位置 | 内容 |
+| --- | --- |
+| `public/index.html` | `<script type="module" src="/assets/main-<hash>.js">` |
+| `public/sw.js` | `PRECACHE_URLS` 中的 `/assets/main-<hash>.js` |
+
+规则：
+
+1. **凡是改动了 `src/frontend/**`、`public/css/style.css` 或 `public/locales/*.json` 的提交，都必须运行 `pnpm build` 并一并提交 `public/index.html` 与 `public/sw.js` 的改动。** 哈希变了却只提交源码，会让 `index.html` 指向已被 `rimraf` 清掉的旧文件，也让 service worker 的预缓存清单与实际产物脱节。
+2. 只改后端（`src/config`、`src/controller`、`src/service` 等）或纯文档时不会改变前端哈希，此时两个文件保持不变，不要为了「有改动」而手工改哈希。
+3. **不要手工修改哈希**。`main-<hash>` 由 esbuild 的内容哈希决定；手写一个值会让 `index.html`、`sw.js` 与实际产物三者不一致。`scripts` 里没有专门的哈希同步命令，`pnpm build` 会同时完成构建与回写。
+4. 回写逻辑对 `main.js`（watch 模式的固定名）与 `main-<hash>.js` 都兼容；一旦两个文件里都找不到任何 `/assets/main*.js` 引用，`updateAssetRef()` 会抛错而不是静默跳过——应修正引用而不是绕过。
+5. `public/assets/` 已在 `.gitignore` 中（产物不入库），因此只提交两个引用点，**不要** `git add -f` 产物文件。
+6. 需要让客户端全量刷新 service worker 缓存时（例如改了预缓存清单的结构），才手工递增 `public/sw.js` 里的 `CACHE_VERSION`（如 `cpa-shell-v3` → `cpa-shell-v4`）。仅哈希变化不需要动它：预缓存清单本身已指向新文件，旧缓存会在下一次 `activate` 时被清理。
+7. 校验方法（提交前自检）：
+
+```bash
+pnpm build
+git status --short public/index.html public/sw.js   # 应与前端改动一同出现
+grep -o 'main-[A-Z0-9]*\.js' public/index.html public/sw.js   # 两处哈希必须相同
 ```
 
 新增运行时依赖：
