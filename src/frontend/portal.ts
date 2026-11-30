@@ -270,10 +270,37 @@ function endpointRow(label: string, hint: string, base: string, full: string, al
 	return row;
 }
 
+/**
+ * API 密钥值：默认呈毛玻璃模糊态，悬停 / 聚焦 / 点击后清晰显示
+ *
+ * 模糊作用在内层文字节点上，而不是用一层不透明遮罩盖住：
+ * 前者能看出「这里有字，但被模糊了」，后者只会显示成一条空白。
+ *
+ * 遮挡期间额外设 `user-select: none`，避免用全选把明文复制出来；
+ * 复制按钮读的是原始字符串（`copyButton(data.token)`），与是否可见无关。
+ *
+ * 触屏没有 hover，用点击切换；键盘用 Enter / 空格，与按钮的习惯一致。
+ */
+function secretValue(value: string): HTMLElement {
+	const code = el('code', { class: 'portal-value mono secret-value', tabindex: '0' }, [
+		el('span', { class: 'secret-text' }, [value]),
+	]);
+
+	const toggle = () => code.classList.toggle('is-revealed');
+	code.addEventListener('click', toggle);
+	code.addEventListener('keydown', (ev) => {
+		if (ev.key === 'Enter' || ev.key === ' ') {
+			ev.preventDefault();
+			toggle();
+		}
+	});
+	return code;
+}
+
 /** 一项信息：标签 + 值 + 操作按钮（可选协议提示与右侧控件） */
 function section(
 	label: string,
-	value: string,
+	value: HTMLElement,
 	actions: HTMLButtonElement[],
 	hint?: string,
 	headExtra?: HTMLElement,
@@ -287,7 +314,7 @@ function section(
 		head.append(el('span', { class: 'portal-label-extra' }, [headExtra]));
 	}
 	const row = el('div', { class: 'portal-row' });
-	row.append(el('code', { class: 'portal-value mono' }, [value]), ...actions);
+	row.append(value, ...actions);
 	wrapper.append(head, row);
 	return wrapper;
 }
@@ -575,7 +602,7 @@ export function renderPortal(container: HTMLElement, data: PortalData, handlers:
 
 	card.append(
 		callSection(data),
-		section(t('personalToken'), data.token, [copyButton(data.token), rotate]),
+		section(t('personalToken'), secretValue(data.token), [copyButton(data.token), rotate]),
 		quickConfigSection(data),
 	);
 

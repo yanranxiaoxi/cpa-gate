@@ -11,7 +11,7 @@
 用户通过现有 SSO（OIDC，主要面向 Keycloak）登录后获得一枚个人 CLIProxyAPI 密钥。页面仅展示必要信息：
 
 - 调用地址
-- API 密钥（支持轮换）
+- API 密钥（默认以毛玻璃模糊显示，悬停或点击后清晰；支持轮换）
 - 快速配置（一键导入 Cherry Studio、Chatbox、OpenCat）
 - 当前可用模型（点击模型名复制）
 

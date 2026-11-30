@@ -12,7 +12,7 @@ A lightweight, database-free front door for [CLIProxyAPI](https://github.com/rou
 Users sign in through your existing SSO (OIDC, primarily Keycloak) and receive a personal CLIProxyAPI key. The page shows only what is necessary:
 
 - the API endpoint
-- the API key (rotatable)
+- the API key (blurred by default, revealed on hover or click; rotatable)
 - quick setup (one-click import into Cherry Studio, Chatbox and OpenCat)
 - the currently available models (click a model name to copy it)
 

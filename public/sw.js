@@ -10,7 +10,7 @@ const PRECACHE_URLS = [
 	'/index.html',
 	'/theme-init.js',
 	'/css/style.css',
-	'/assets/main-UXPDDKYE.js',
+	'/assets/main-K7GZLZSP.js',
 	'/manifest.webmanifest',
 	'/favicon.svg',
 	'/locales/en.json',

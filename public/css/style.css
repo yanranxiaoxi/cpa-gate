@@ -477,6 +477,58 @@ main.container {
 	overflow-wrap: anywhere;
 }
 
+/* ===== 默认模糊的敏感值（API 密钥） ===== */
+/*
+ * 默认把明文模糊掉，悬停 / 聚焦 / 点击后清晰显示。
+ *
+ * 模糊作用在文字本身（.secret-text），不是盖一层遮罩：
+ * 遮罩即使半透明，密排的等宽字符也会糊成一块均匀色块，看起来像空白条；
+ * 直接模糊文字能保留字形的轮廓，一眼就能看出「这里有内容、被模糊了」。
+ *
+ * 模糊期间禁用文本选择，避免用全选把明文提取出来。复制按钮读的是
+ * 原始字符串（copyButton 的参数），不依赖这段文本是否可见。
+ */
+.secret-value {
+	position: relative;
+	cursor: pointer;
+	transition: background 0.15s ease;
+}
+
+.secret-text {
+	display: inline-block;
+	max-width: 100%;
+	filter: blur(5px);
+	/*
+	 * 略微降低不透明度：密排的等宽字符模糊后容易糊成一条实心亮带，
+	 * 压低一点能保留「字块之间有间隙」的观感，更像隔着毛玻璃看。
+	 */
+	opacity: 0.85;
+	transition: filter 0.18s ease, opacity 0.18s ease;
+	user-select: none;
+	pointer-events: none;
+}
+
+.secret-value:hover .secret-text,
+.secret-value:focus-visible .secret-text,
+.secret-value.is-revealed .secret-text {
+	filter: none;
+	opacity: 1;
+	user-select: text;
+}
+
+.secret-value:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+
+/* 用户要求减少动效时直接切换，不做淡入淡出 */
+@media (prefers-reduced-motion: reduce) {
+	.secret-value,
+	.secret-text {
+		transition: none;
+	}
+}
+
 /* ===== 兼容地址列表（调用地址下方） ===== */
 .endpoint-list {
 	margin-top: 12px;

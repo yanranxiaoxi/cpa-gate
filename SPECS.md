@@ -790,6 +790,12 @@ Key 创建失败但用户资格正常时：
 
 - 未登录：同一位置显示一张简洁的登录卡片和登录按钮。
 - 已登录：只显示上述三块内容，不增加统计、图表、导航。
+- 「API 密钥」的明文默认处于**模糊态**（`.secret-text` 上的 `filter: blur(5px)`），悬停、键盘聚焦（`focus-visible`）或点击后清晰显示：
+  - 模糊作用在文字本身，而不是盖一层遮罩——遮罩即使半透明，密排的等宽字符也会糊成一块均匀色块，看起来像空白条；模糊文字能保留字形轮廓，一眼看出「这里有内容但被遮住了」。
+  - 触屏没有 hover，用点击切换 `.is-revealed`；键盘用 Enter / 空格。
+  - 模糊期间 `user-select: none`，避免用全选提取明文；`.secret-value` 本身保留 `tabindex="0"`，键盘可达。
+  - 复制按钮读的是原始字符串，与是否可见无关，因此遮挡不影响任何功能。
+  - `prefers-reduced-motion` 下取消过渡，直接切换。
 - 「调用地址」区块右上角提供 **完整 URL** 开关：关闭（默认）显示客户端环境变量该填的基址，打开显示可直接调用的完整接口路径；状态保存在 `localStorage`（键 `cpa-full-url`），并作用于该区块内的所有地址。复制按钮复制当前显示的内容。
 - 启用 KeyCordon 时，**完整 URL** 左侧再多一个 **KeyCordon 隐私保护** 开关（`localStorage` 键 `cpa-keycordon`）：
   - 四态：`true` / `false` / 未选择 / 服务端强制（`defaultOn === 'force'`）。未选择时采用服务端下发的 `defaultOn`；一旦用户切换过就以 `localStorage` 为准，环境变量只作首次默认值。强制态下开关渲染为只读（`disabled` + `.switch-locked`），忽略 `localStorage`，地址恒为 KeyCordon。
