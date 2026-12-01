@@ -2,7 +2,7 @@ import type { AppConfig, AuthStatus, CustomKey, PortalData } from './types';
 import { getLang, t } from './i18n';
 import { ApiError } from './types';
 
-let siteConfig: AppConfig = { callUrl: '' };
+let siteConfig: AppConfig = {};
 let statusCache: AuthStatus = { loggedIn: false, authEnabled: false, user: null };
 type AuthListener = (status: AuthStatus) => void;
 const authListeners: AuthListener[] = [];
@@ -37,9 +37,10 @@ async function sameOriginJson<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 /**
- * 加载站点配置（调用地址与可选的品牌文案）
+ * 加载站点配置（仅品牌文案）
  *
  * 失败时保留空值，前端回退到语言包默认文案，不影响登录状态渲染。
+ * 调用地址不在这里：它属于 `/api/portal`，需要登录。
  */
 export async function loadConfig(): Promise<AppConfig> {
 	try {

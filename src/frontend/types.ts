@@ -25,10 +25,6 @@ export interface Endpoints {
 
 /** /api/config 返回结构 */
 export interface AppConfig {
-	/** 前端展示的 CLIProxyAPI 调用基址（含 /v1） */
-	callUrl: string;
-	/** 各协议调用地址 */
-	endpoints?: Endpoints;
 	/** 按语言配置的品牌文案；缺少该语言或字段时回退到语言包 */
 	site?: Record<string, SiteText>;
 }
@@ -59,8 +55,14 @@ export interface PortalData {
 	eligible: boolean;
 	/** 用户自己的 Keycloak 用户 ID，便于向管理员核对 */
 	userId: string;
-	callUrl: string;
-	/** 各协议调用地址 */
+	/**
+	 * 直连的 OpenAI 兼容基址（已含 /v1）
+	 *
+	 * `KEYCORDON_DEFAULT_ON=force` 时不下发，此时页面只提供 `keycordon` 里的地址。
+	 * 因此凡是读取它的地方都要先判空。
+	 */
+	callUrl?: string;
+	/** 各协议调用地址；与 `callUrl` 同生共死，force 下不下发 */
 	endpoints?: Endpoints;
 	token: string | null;
 	/** API 密钥相关错误：cpa_unavailable / verification_unavailable */

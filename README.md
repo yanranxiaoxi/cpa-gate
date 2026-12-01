@@ -388,7 +388,7 @@ Alerting on that second line is recommended. The mechanism needs neither an extr
 
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
-| `GET` | `/api/config` | — | Public configuration (endpoints and site text) |
+| `GET` | `/api/config` | — | Public configuration (site text only; endpoints require a session) |
 | `GET` | `/api/auth/status` | — | Session status |
 | `GET` | `/api/auth/login` | — | Redirect to the identity provider |
 | `GET` | `/api/auth/callback` | — | OIDC callback |

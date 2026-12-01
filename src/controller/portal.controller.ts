@@ -72,6 +72,17 @@ function callUrl(): string {
 }
 
 /**
+ * 页面是否只提供 KeyCordon 地址
+ *
+ * `force` 模式下直连地址按设计不该被展示，因此也不该下发：
+ * 前端 `urlCode()` 会把它们写进 `data-base` / `data-full` 属性，
+ * 即便界面上隐藏，打开开发者工具仍能看到内网地址。
+ */
+function keycordonOnly(): boolean {
+	return CONFIG.keycordon.enabled && CONFIG.keycordon.defaultOn === 'force';
+}
+
+/**
  * KeyCordon 集成数据
  *
  * 未启用时返回 `undefined`，调用方据此把整个字段从响应里省略——
@@ -93,14 +104,18 @@ function keycordonData() {
  * 页面数据控制器：调用地址、API 密钥、可用模型
  */
 class Portal extends Controller {
-	/** GET /api/config：前端公共配置 */
+	/**
+	 * GET /api/config：前端公共配置
+	 *
+	 * 只下发站点文案。调用地址一律走需登录的 `/api/portal`：
+	 * 这个接口匿名可访问且允许缓存一小时，放地址进去等于把
+	 * `CPA_MANAGEMENT_URL` 的内网地址公开出去，而前端从未读过它。
+	 */
 	public async config(ctx: IContext) {
 		// 配置更新不频繁，允许浏览器缓存 1 小时以减少请求；
 		// 调试或换环境变量后需要立即生效时，清除浏览器缓存再刷新
 		ctx.res.setHeader('Cache-Control', 'public, max-age=3600');
 		sendJson(ctx.res, 200, {
-			callUrl: callUrl(),
-			endpoints: endpoints(),
 			// 每个语言只下发配置过的字段，未配置时前端回退到该语言的默认文案
 			site: {
 				'zh-Hans': compactSiteText(CONFIG.site.zhHans),
@@ -163,8 +178,8 @@ class Portal extends Controller {
 			eligible,
 			// 返回用户自己的 ID，便于失去资格后向管理员核对
 			userId: user.sub,
-			callUrl: callUrl(),
-			endpoints: endpoints(),
+			// force 下直连地址按设计不该展示，干脆不下发，避免泄露到 data-* 属性里
+			...keycordonOnly() ? {} : { callUrl: callUrl(), endpoints: endpoints() },
 			token,
 			...(tokenError ? { tokenError } : {}),
 			models: models.models,

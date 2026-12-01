@@ -96,9 +96,11 @@ X-Management-Key: <CPA_MANAGEMENT_KEY>
 CLIProxyAPI 的 `/v1/models` 需要客户端 API Key：
 
 ```http
-GET {CPA_API_BASE_URL}/v1/models
+GET {CPA_MANAGEMENT_URL}/v1/models
 Authorization: Bearer <user-api-key>
 ```
+
+这里用管理地址而不是展示用的 `CPA_API_BASE_URL`：后者可能是只能从外部解析的域名，服务端自身未必可达（理由见 7.4）。
 
 返回 OpenAI 兼容结构：
 
@@ -239,7 +241,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | `CPA_MANAGEMENT_URL` | 是 | — | 管理 API 基址，例如 `http://cliproxyapi:8317`。只写 origin + 可选 base path，不含 `/v0/management` |
 | `CPA_MANAGEMENT_KEY` | 是 | — | CLIProxyAPI Management Key |
-| `CPA_API_BASE_URL` | 否 | `CPA_MANAGEMENT_URL` | 前端展示的调用基址，也是 `/v1/models` 的请求基址。页面展示 `${CPA_API_BASE_URL}/v1` |
+| `CPA_API_BASE_URL` | 否 | `CPA_MANAGEMENT_URL` | 前端展示的调用基址，页面展示 `${CPA_API_BASE_URL}/v1`。**不用于**模型查询：`/v1/models` 始终走 `CPA_MANAGEMENT_URL`（见 7.4） |
 | `CPA_TIMEOUT_MS` | 否 | `10000` | 调用 CLIProxyAPI 的超时 |
 | `MODELS_CACHE_TTL` | 否 | `60` | 模型列表缓存秒数，`0` 表示不缓存 |
 
@@ -335,6 +337,7 @@ ALLOWED_USERS=0f8fad5b-d9cb-469f-a165-70867728950e,email:contractor@example.com,
 - 为真且 `KEYCORDON_URL` 为空 → 抛错退出。
 - `KEYCORDON_DEFAULT_ON` 只接受 `''` / `0` / `false` / `1` / `true` / `force`，其余值（含 `Force`、`FORCE`、`yes`）一律抛错。三态变量不做大小写或同义词归一化：`force` 拼错若静默退化成「用户可自行关闭」，会让强制策略静默失效。
 - `KEYCORDON_DEFAULT_ON=force` 时额外要求 `KEYCORDON_MASTER_KEY`，并且 `CPA_API_BASE_URL` 被忽略（不再展示直连地址）。此时 `enabled` 仍需为真；集成关闭时 `force` 不产生任何副作用。
+  - 此时 `/api/portal` **不下发** `callUrl` / `endpoints`，直连地址既不展示也不出现在 DOM 里。
 - `force` **只影响页面展示**：cpa-gate 不代理请求，用户已持有的直连地址仍然可用。要真正做到「所有流量经过 KeyCordon」，需在 KeyCordon 之前的反向代理上停止暴露直连入口，或在 CLIProxyAPI 侧限制来源。
 - `KEYCORDON_URL` 必须能被 `new URL()` 解析且协议为 `http:` / `https:`，否则抛错。
 - 末尾斜杠会被去掉，避免下发 `https://kc.example.com//v1`。
@@ -477,7 +480,7 @@ sequenceDiagram
 ### 6.2 页面初始化
 
 1. `public/index.html` 的 `<head>` 内联同步脚本：读取 `cpa-theme`（无有效值时按 `prefers-color-scheme`）设置 `<html data-theme>`，并同步 `<meta name="color-scheme">`；在样式表之前执行，避免首屏闪白，也让 Dark Reader 等扩展在注入时读出原生暗色。
-2. 加载 i18n、主题、`GET /api/config`；`initTheme()` 先于 i18n 执行，不依赖语言包网络请求。
+2. 加载 i18n、主题、`GET /api/config`（仅站点文案）；`initTheme()` 先于 i18n 执行，不依赖语言包网络请求。
 3. 加载 `GET /api/auth/status`，渲染右上角用户区。
 4. 已登录时请求 `GET /api/portal`。
 5. 服务端在 `/api/portal` 中查找当前用户的 Key：
@@ -586,7 +589,7 @@ Cookie: cpa_session=...
 
 | 方法 | 路径 | 鉴权 | 说明 |
 | --- | --- | --- | --- |
-| `GET` | `/api/config` | 无 | 前端公共配置 |
+| `GET` | `/api/config` | 无 | 前端公共配置（仅站点文案） |
 | `GET` | `/api/auth/status` | 无 | 登录状态 |
 | `GET` | `/api/auth/login` | 无 | 302 跳转 IdP |
 | `GET` | `/api/auth/callback` | 无 | OIDC 回调 |
@@ -596,17 +599,16 @@ Cookie: cpa_session=...
 
 ```json
 {
-  "callUrl": "https://cpa.example.com/v1",
-  "endpoints": {
-    "openai": { "base": "https://cpa.example.com/v1", "full": "https://cpa.example.com/v1/chat/completions" },
-    "anthropic": { "base": "https://cpa.example.com", "full": "https://cpa.example.com/v1/messages" },
-    "gemini": { "base": "https://cpa.example.com/v1beta", "full": "https://cpa.example.com/v1beta/models/{model}:generateContent" }
-  },
   "site": { "zh-Hans": {}, "en": {} }
 }
 ```
 
-`/api/config` **不**下发 KeyCordon 字段：它带 `Cache-Control: public, max-age=3600`，把开关相关数据放进去会让配置变更延迟一小时才生效。KeyCordon 数据只出现在 `no-store` 的 `/api/portal` 里。
+`/api/config` **只下发站点文案**，不带任何调用地址：
+
+- 它匿名可访问且允许缓存一小时，放地址进去等于把 `CPA_MANAGEMENT_URL` 的内网地址公开给任何能访问站点的人，还会在 CDN 上停留一小时。
+- 前端从未读过这里的地址——调用地址一律走需登录的 `no-store` 接口 `/api/portal`。
+
+`/api/config` **也不**下发 KeyCordon 字段：它带 `Cache-Control: public, max-age=3600`，把开关相关数据放进去会让配置变更延迟一小时才生效。KeyCordon 数据只出现在 `no-store` 的 `/api/portal` 里。
 
 `GET /api/auth/status` 响应（与兄弟项目一致）：
 
@@ -684,6 +686,7 @@ Cookie: cpa_session=...
 `customKeys` 的名称由服务端从密钥串解析得到，不使用任何额外存储。
 
 - `callUrl` 与 `endpoints.openai.base` 相同，保留它是为了兼容旧前端。
+- **`KEYCORDON_DEFAULT_ON=force` 时 `callUrl` 与 `endpoints` 整个不下发**（不是空串、不是空对象）。页面此时只提供 `keycordon` 里的地址，前端对这两个字段一律判空后回退到 `keycordon`，也不会把直连地址写进 `data-*` 属性——否则界面上隐藏了，打开开发者工具仍能看到内网地址。
 - `endpoints.*.base` 是客户端环境变量该填的值；`endpoints.*.full` 是完整接口路径，仅用于页面「完整 URL」开关。
 - Anthropic 的 `base` 是站点根：Claude Code 自己追加 `/v1/messages`。
 - Gemini 的 `base` 是 `/v1beta`：Gemini CLI 自己追加 `/v1beta/models/...`。
@@ -854,13 +857,15 @@ Key 创建失败但用户资格正常时：
   - 四态：`true` / `false` / 未选择 / 服务端强制（`defaultOn === 'force'`）。未选择时采用服务端下发的 `defaultOn`；一旦用户切换过就以 `localStorage` 为准，环境变量只作首次默认值。强制态下开关渲染为只读（`disabled` + `.switch-locked`），忽略 `localStorage`，地址恒为 KeyCordon。
   - 打开时三条调用地址与「快速配置」的 Deep Link 全部切换到 KeyCordon 地址；关闭时回到直连地址。
   - 两个开关正交：地址元素同时保存「直连 / KeyCordon」×「基址 / 完整路径」四种组合（`data-base` / `data-full` / `data-kc-base` / `data-kc-full`），切换时只改文本、不重建 DOM。
+  - `force` 下服务端不下发直连地址，此时 `data-base` / `data-full` **这个属性本身不写**（不是写空串），`resolveUrlText()` 在缺少直连数据时回退到 `data-kc-*`。界面隐藏 + DOM 里也没有，才算真的不展示。
   - 两个开关在 ≤720px 时整组换到独立一行。
   - 未启用集成时该开关不渲染，页面与未集成时完全一致。
 - 「快速配置」区块位于 API 密钥下方，提供常用的客户端一键配置入口：
   - **Cherry Studio**：`cherrystudio://providers/api-keys?v=1&data={urlSafeBase64(json)}`
   - **Chatbox**：`chatbox://provider/import?config={base64(json)}`
   - **OpenCat**：`opencat://team/join?domain={url}&token={key}`（针对 iOS / macOS）
-  配置中 `id` 取 `CPA_API_BASE_URL` 解析出的连字符名称（如 `ai-chat.sandstack.org` -> `ai-chat-sandstack-org`），`name` 采用当前语言下的站点标题，`baseUrl` 为主调用地址（`${base}/v1`），`apiKey` 为当前用户 API 密钥。
+  配置中 `id` 取基址解析出的连字符名称（如 `ai-chat.sandstack.org` -> `ai-chat-sandstack-org`），`name` 采用当前语言下的站点标题，`baseUrl` 为主调用地址（`${base}/v1`），`apiKey` 为当前用户 API 密钥。
+  - 基址取 `callUrl`，`force` 下该字段不下发，此时回退到 `keycordon.callUrl`；两者都没有（未启用集成且无直连地址）时整个「快速配置」区块不渲染。
 
   | 协议 | 基址（关） | 完整路径（开） |
   | --- | --- | --- |
@@ -1347,7 +1352,7 @@ remote-management:
 ```
 
 3. 确认 `GET {CPA_MANAGEMENT_URL}/v0/management/api-keys` 使用管理 Key 可以访问。
-4. 确认 `GET {CPA_API_BASE_URL}/v1/models` 使用任意有效客户端 Key 可以访问。
+4. 确认 `GET {CPA_API_BASE_URL}/v1/models` 从客户端侧（外部网络）使用任意有效客户端 Key 可以访问——这一步验证的是面向用户的公网入口，服务端自身查询模型走的是管理地址。
 
 ### 14.3 CPA Gate 启动
 

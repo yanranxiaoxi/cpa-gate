@@ -120,26 +120,37 @@ function isKeycordonForced(data: PortalData): boolean {
  * 切换开关时只改文本、不重建 DOM；复制按钮在点击时读取当前文本，
  * 因此复制的就是屏幕上看到的地址。
  *
+ * `KEYCORDON_DEFAULT_ON=force` 时服务端不下发直连地址，传进来的 `base` / `full`
+ * 为 `undefined`：此时整个属性都不写，别让内网地址留在 DOM 里被开发者工具看见。
+ *
  * @param base - 直连的基址
  * @param full - 直连的完整接口地址
  * @param className - 附加到 `code` 元素上的样式类
  * @param alt - KeyCordon 对应的同一协议地址；未启用集成时省略
  */
-function urlCode(base: string, full: string, className: string, alt?: ProtocolEndpoint): HTMLElement {
-	return el('code', {
-		'class': `${className} mono url-value`,
-		'data-base': base,
-		'data-full': full,
-		'data-kc-base': alt?.base ?? '',
-		'data-kc-full': alt?.full ?? '',
-	}, [currentUrl(base, full)]);
+function urlCode(base: string | undefined, full: string | undefined, className: string, alt?: ProtocolEndpoint): HTMLElement {
+	const attrs: Record<string, string> = { class: `${className} mono url-value` };
+	if (base) {
+		attrs['data-base'] = base;
+	}
+	if (full) {
+		attrs['data-full'] = full;
+	}
+	if (alt) {
+		attrs['data-kc-base'] = alt.base;
+		attrs['data-kc-full'] = alt.full;
+	}
+	const initial = showFullUrl ? (full ?? alt?.full ?? '') : (base ?? alt?.base ?? '');
+	return el('code', attrs, [initial]);
 }
 
 /** 一个地址元素在「两个开关」下的最终文本；缺少必要数据时返回 null */
 function resolveUrlText(node: HTMLElement, kc: boolean): string | null {
 	const { base, full, kcBase, kcFull } = node.dataset;
-	const chosenBase = kc && kcBase ? kcBase : base;
-	const chosenFull = kc && kcFull ? kcFull : full;
+	// force 模式下服务端不下发直连地址，此时无论如何都只能给 KeyCordon 的
+	const useKc = kc || !base;
+	const chosenBase = useKc ? (kcBase ?? base) : base;
+	const chosenFull = useKc ? (kcFull ?? full) : full;
 	if (!chosenBase || !chosenFull) {
 		return null;
 	}
@@ -364,6 +375,7 @@ function callSection(data: PortalData): HTMLElement {
 	row.append(code, copyUrlButton(code));
 	wrapper.append(head, row);
 
+	// 直连地址在 force 下不下发，此时也没有「其它协议」可列
 	if (data.endpoints) {
 		// 主地址是 OpenAI 兼容入口；下方补充 Claude Code 与 Gemini CLI 需要的其它前缀
 		const extras = el('div', { class: 'endpoint-list' });
@@ -371,6 +383,16 @@ function callSection(data: PortalData): HTMLElement {
 		extras.append(
 			endpointRow(t('endpointAnthropic'), 'ANTHROPIC_BASE_URL', data.endpoints.anthropic.base, data.endpoints.anthropic.full, kc?.anthropic),
 			endpointRow(t('endpointGemini'), 'GOOGLE_GEMINI_BASE_URL', data.endpoints.gemini.base, data.endpoints.gemini.full, kc?.gemini),
+		);
+		wrapper.append(extras);
+	}
+	else if (kc) {
+		// 同理，只是地址来自 KeyCordon
+		const extras = el('div', { class: 'endpoint-list' });
+		extras.append(el('div', { class: 'endpoint-list-label' }, [t('otherEndpoints')]));
+		extras.append(
+			endpointRow(t('endpointAnthropic'), 'ANTHROPIC_BASE_URL', kc.anthropic.base, kc.anthropic.full),
+			endpointRow(t('endpointGemini'), 'GOOGLE_GEMINI_BASE_URL', kc.gemini.base, kc.gemini.full),
 		);
 		wrapper.append(extras);
 	}
@@ -495,15 +517,20 @@ function quickConfigSection(data: PortalData): HTMLElement {
 	const siteName = getSiteTitle();
 	const apiKey = data.token ?? '';
 	const kcBase = data.keycordon?.callUrl;
+	// force 下服务端不下发 callUrl，此时直连基址回退到 keycordon；两者都没有则整块不渲染
+	const base = data.callUrl ?? kcBase;
+	if (!base) {
+		return wrapper;
+	}
 
 	// 提供商标识符取自域名，两组地址必须各算一次（域名不同 → 客户端里是两个独立条目）
-	const providerId = parseProviderIdFromBaseUrl(data.endpoints?.anthropic.base || data.callUrl);
+	const providerId = parseProviderIdFromBaseUrl(data.endpoints?.anthropic.base ?? base);
 	const kcProviderId = kcBase ? parseProviderIdFromBaseUrl(kcBase) : '';
 
 	const tools = [
 		{
 			name: 'Cherry Studio',
-			url: buildCherryStudioUrl({ id: providerId, name: siteName, baseUrl: data.callUrl, apiKey }),
+			url: buildCherryStudioUrl({ id: providerId, name: siteName, baseUrl: base, apiKey }),
 			urlKc: kcBase
 				? buildCherryStudioUrl({ id: kcProviderId, name: siteName, baseUrl: kcBase, apiKey })
 				: '',
@@ -511,7 +538,7 @@ function quickConfigSection(data: PortalData): HTMLElement {
 		},
 		{
 			name: 'Chatbox',
-			url: buildChatboxUrl({ id: providerId, name: siteName, callUrl: data.callUrl, apiKey }),
+			url: buildChatboxUrl({ id: providerId, name: siteName, callUrl: base, apiKey }),
 			urlKc: kcBase
 				? buildChatboxUrl({ id: kcProviderId, name: siteName, callUrl: kcBase, apiKey })
 				: '',
@@ -519,7 +546,7 @@ function quickConfigSection(data: PortalData): HTMLElement {
 		},
 		{
 			name: 'OpenCat',
-			url: buildOpenCatUrl({ baseUrl: data.callUrl, apiKey }),
+			url: buildOpenCatUrl({ baseUrl: base, apiKey }),
 			urlKc: kcBase ? buildOpenCatUrl({ baseUrl: kcBase, apiKey }) : '',
 			hint: t('openCatHint'),
 		},

@@ -178,8 +178,11 @@ function endpoints(base: string = CONFIG.cpa.apiBaseUrl) {
 - `keycordon.endpoints = endpoints(CONFIG.keycordon.url)`
 - 未启用时**整个字段省略**（不是 `null`、不是空对象），前端据此判断是否渲染开关
 - `/api/portal` 已有 `Cache-Control: no-store`，无需额外处理
+- `defaultOn === 'force'` 时 `callUrl` / `endpoints` **不下发**：页面只提供 KeyCordon 地址，
+  直连地址既不该展示，也不该留在 DOM 的 `data-base` / `data-full` 里
 
-`GET /api/config` **不改**（避免 1 小时缓存带来的困惑，见议题 10）。
+`GET /api/config` **不新增** KeyCordon 字段（避免 1 小时缓存带来的困惑，见议题 10）。
+该接口本身也不下发 `callUrl` / `endpoints`——那是匿名可缓存接口，放地址等于公开管理地址。
 
 ### 2.2 `src/frontend/types.ts`
 
@@ -336,8 +339,10 @@ function saveKeycordonPreference(value: boolean): void {
 `quickConfigSection()` 里的三个 `<a>` 需要两组 URL。保留既有构建函数，各算一次：
 
 ```ts
-const directBase = data.callUrl;
+// force 下服务端不下发 callUrl，此时直连基址回退到 keycordon；两者都没有则整块不渲染
 const kcBase = data.keycordon?.callUrl;
+const directBase = data.callUrl ?? kcBase;
+if (!directBase) return wrapper;
 
 // providerId 取自域名，两组地址必须各算一次（议题 11：域名不同 → id 不同）
 const directId = parseProviderIdFromBaseUrl(data.endpoints?.anthropic.base || directBase);
@@ -906,6 +911,10 @@ KEYCORDON_MASTER_KEY=
 - [ ] `KEYCORDON_ENABLED=false` 与 `force` 同时存在 → 不报错，`CPA_API_BASE_URL` 仍然生效
 - [ ] `KEYCORDON_DEFAULT_ON` 写成 `Force` / `FORCE` / `yes` → 启动失败，错误信息列出允许的取值
 - [ ] `/api/portal` 的 `keycordon` 只含 `callUrl` / `endpoints` / `defaultOn`，**没有** `forced` 字段
+- [ ] `/api/portal` 的顶层**没有** `callUrl` / `endpoints`，页面地址框与三个兼容地址都来自 `keycordon`
+- [ ] 页面 DOM 里搜不到 `CPA_MANAGEMENT_URL` 的地址：`document.querySelectorAll('.url-value')` 的 `data-base` / `data-full` 均不存在
+- [ ] `/api/config` 只含 `site`，不带 `callUrl` / `endpoints`
+- [ ] 快速配置的三个 deep link 指向 KeyCordon 域名
 
 ### 7.4 `-keycordon` 镜像
 

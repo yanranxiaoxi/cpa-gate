@@ -387,7 +387,7 @@ Keycloak 异常（超时、5xx、401/403）时，扫描会**保留**受影响用
 
 | 方法 | 路径 | 鉴权 | 用途 |
 | --- | --- | --- | --- |
-| `GET` | `/api/config` | — | 公共配置（调用地址与站点文案） |
+| `GET` | `/api/config` | — | 公共配置（仅站点文案；调用地址需登录） |
 | `GET` | `/api/auth/status` | — | 会话状态 |
 | `GET` | `/api/auth/login` | — | 跳转身份提供方 |
 | `GET` | `/api/auth/callback` | — | OIDC 回调 |
