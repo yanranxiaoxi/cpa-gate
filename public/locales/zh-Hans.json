@@ -66,7 +66,7 @@
 	"loading": "加载中…",
 	"loadFailed": "加载失败，请检查网络后重试。",
 	"customKeys": "自定义 API 密钥",
-	"customKeysEmpty": "还没有自定义密钥。可以在下方输入名称创建。",
+	"customKeysEmpty": "还没有自定义密钥。",
 	"customKeyNameLabel": "自定义密钥名称",
 	"customKeyNamePlaceholder": "例如 my-laptop",
 	"customKeyCreate": "创建自定义 API 密钥",
@@ -74,12 +74,16 @@
 	"customKeyNameTaken": "该名称已被使用，请换一个",
 	"customKeyNotFound": "找不到该密钥，可能已在别处删除",
 	"customKeyFailed": "操作失败，请稍后重试",
-	"customKeyCreated": "已创建自定义密钥 {name}",
-	"customKeyRotated": "已轮换自定义密钥 {name}",
 	"customKeyDeleted": "已删除自定义密钥 {name}",
 	"customKeyRotateConfirm": "轮换后 {name} 的旧密钥立即失效，已配置的客户端需要重新填写。确定继续？",
 	"customKeyDeleteConfirm": "删除后 {name} 立即失效且无法恢复。确定继续？",
 	"collapse": "折叠",
 	"expand": "展开",
-	"delete": "删除"
+	"delete": "删除",
+	"customKeyCreateTitle": "新建自定义 API 密钥",
+	"customKeyCreatedTitle": "已创建 {name}",
+	"customKeyCreatedHint": "这是该密钥唯一一次完整展示，关闭后只能看到尾号。请立即复制保存。",
+	"customKeySuffixHint": "只显示密钥尾号；点「复制」获取完整值",
+	"done": "完成",
+	"customKeyRotatedTitle": "已轮换 {name}"
 }

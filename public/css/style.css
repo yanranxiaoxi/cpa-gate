@@ -353,9 +353,12 @@ main.container {
 	margin-bottom: 8px;
 }
 
-/* 标签右侧的额外控件（如「完整 URL」开关），靠右对齐 */
+/* 标签右侧的额外控件（如「完整 URL」开关、「创建 + 折叠」按钮），靠右对齐 */
 .portal-label-extra {
 	margin-left: auto;
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
 }
 
 /* 多个开关并排；窄屏时整组换到独立一行（见文件末尾的媒体查询） */
@@ -534,52 +537,109 @@ main.container {
 	margin-top: 4px;
 }
 
+/*
+ * 所有自定义密钥整体包在一个框里，而不是一条条悬空的行。
+ * 折叠时这个框整个隐藏。
+ */
+.custom-keys-body {
+	border: 1px solid var(--border);
+	border-radius: var(--radius-sm);
+	background: var(--card-soft);
+	padding: 2px 12px;
+}
+
+.custom-keys-body[hidden] {
+	display: none;
+}
+
 .custom-key-row {
 	display: flex;
 	align-items: center;
 	gap: 8px;
 	flex-wrap: wrap;
-	padding: 6px 0;
+	padding: 8px 0;
 }
 
-/* 行间分隔线：只在相邻行之间画，首行不需要 */
+/*
+ * 三个操作按钮单独成组：靠右对齐，且不会被拆开到两行。
+ * 窄屏下整组换到下一行，此时靠左（与名称左边缘对齐）。
+ */
+.custom-key-actions {
+	flex: 0 0 auto;
+	margin-left: auto;
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+}
+
+/* 行间分隔线：只在相邻行之间画，首尾不需要 */
 .custom-key-row + .custom-key-row {
-	border-top: 1px dashed var(--border);
+	border-top: 1px solid var(--border);
 }
 
-/* 名称列固定宽度，保证所有密钥框左边缘对齐 */
+/* 框内只有空提示时不要多余的上下内边距 */
+.custom-key-list > .notice-text {
+	margin: 10px 0;
+}
+
+/*
+ * 名称不截断：它是用户区分密钥的唯一手段，截成 `another-extremel…` 反而认不出来。
+ * 名称最长 32 字符，宽度可控；超长时只压缩尾号那一侧，不会撑破卡片。
+ */
 .custom-key-name {
 	flex: 0 0 auto;
-	min-width: 6em;
-	max-width: 12em;
 	padding: 2px 8px;
 	border-radius: 999px;
-	background: var(--card-soft);
+	background: var(--card);
 	border: 1px solid var(--border);
 	font-size: 0.78rem;
-	color: var(--text-dim);
-	/* 名称最长 32 字符，极端情况下截断而不是撑破卡片 */
-	overflow: hidden;
-	text-overflow: ellipsis;
+	color: var(--text);
 	white-space: nowrap;
 }
 
-.custom-key-value {
-	flex: 1 1 240px;
+/* 密钥尾号：只展示 8 位，不需要滚动也不会折行。
+ * 完整值放在复制按钮里，不再占用一整行。
+ */
+.custom-key-suffix {
+	flex: 0 0 auto;
+	color: var(--text-dim);
+	font-size: 0.78rem;
 }
 
-.custom-key-form {
+/* ===== 创建/轮换后的密钥弹窗 ===== */
+.modal-step {
 	display: flex;
-	align-items: center;
-	gap: 8px;
-	flex-wrap: wrap;
-	margin-top: 8px;
+	flex-direction: column;
+	gap: 10px;
 }
 
+/* 完整密钥：等宽、可一键选中；长串自行断行而不撑破弹窗 */
+.modal-key {
+	display: block;
+	padding: 10px 12px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-sm);
+	background: var(--bg);
+	font-size: 0.82rem;
+	text-align: center;
+	word-break: break-all;
+	user-select: all;
+}
+
+.modal-hint {
+	margin: 0;
+	font-size: 0.75rem;
+	text-align: center;
+}
+
+/* 名称输入框（仅在弹窗内）。
+ * 弹窗是纵向 flex，必须禁止纵向拉伸，否则 flex-grow 会把它撑满剩余高度。
+ */
 .text-input {
-	flex: 1 1 200px;
+	flex: 0 0 auto;
+	width: 100%;
 	min-width: 0;
-	padding: 6px 10px;
+	padding: 8px 10px;
 	border: 1px solid var(--border);
 	border-radius: var(--radius-sm);
 	background: var(--bg);
@@ -1003,10 +1063,14 @@ body.modal-open {
 		flex-basis: 100%;
 	}
 
-	/* 窄屏下名称独占一行，密钥与按钮换行后仍保持对齐 */
-	.custom-key-name {
+	/*
+	 * 三个按钮整组另起一行并靠左。
+	 * 只改 margin 的话它们会跟在尾号后面而不是独立成行，
+	 * 因此这里直接给 flex-basis: 100% 把它们顶到下一行。
+	 */
+	.custom-key-actions {
 		flex-basis: 100%;
-		max-width: none;
+		margin-left: 0;
 	}
 
 	/* 窄屏放不下三列，回到「标签在上、地址在下」的堆叠布局 */

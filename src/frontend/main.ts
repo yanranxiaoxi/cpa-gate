@@ -1,5 +1,5 @@
 import type { Theme } from './theme';
-import type { AuthStatus, SiteText } from './types';
+import type { AuthStatus, CustomKey, SiteText } from './types';
 import * as api from './api';
 import { getSiteConfig, getSiteTitle, loadConfig } from './api';
 import { renderAuth } from './auth';
@@ -225,24 +225,30 @@ async function main(): Promise<void> {
 				toast(message, 'error');
 			}
 		},
-		onCreateCustom: async (name: string): Promise<void> => {
+		// 创建/轮换成功后不弹 toast：弹窗本身会展示完整密钥，再飘一条重复
+		onCreateCustom: async (name: string): Promise<CustomKey | null> => {
 			try {
-				await api.createCustomKey(name);
-				toast(t('customKeyCreated', { name }), 'success');
+				const created = await api.createCustomKey(name);
 				await load(portalEl, handlers);
+				return created;
 			}
 			catch (ex) {
 				toast(customKeyErrorText(ex), 'error');
+				return null;
 			}
 		},
-		onRotateCustom: async (name: string): Promise<void> => {
+		onRotateCustom: async (name: string): Promise<CustomKey | null> => {
 			try {
 				const result = await api.rotateCustomKey(name);
-				toast(result.incomplete ? t('rotateIncomplete') : t('customKeyRotated', { name }), result.incomplete ? 'info' : 'success');
+				if (result.incomplete) {
+					toast(t('rotateIncomplete'), 'info');
+				}
 				await load(portalEl, handlers);
+				return { name, key: result.key };
 			}
 			catch (ex) {
 				toast(customKeyErrorText(ex), 'error');
+				return null;
 			}
 		},
 		onDeleteCustom: async (name: string): Promise<void> => {

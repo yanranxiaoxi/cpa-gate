@@ -9,10 +9,10 @@ import { copyText, el, toast } from './ui';
 export interface PortalHandlers {
 	/** 轮换后重新加载页面数据 */
 	onRotate: () => Promise<void>;
-	/** 创建自定义密钥；成功后重新加载 */
-	onCreateCustom: (name: string) => Promise<void>;
-	/** 轮换指定名称的自定义密钥 */
-	onRotateCustom: (name: string) => Promise<void>;
+	/** 创建自定义密钥；成功时返回新密钥（供弹窗展示），失败返回 null */
+	onCreateCustom: (name: string) => Promise<CustomKey | null>;
+	/** 轮换指定名称的自定义密钥；成功时返回新密钥，失败返回 null */
+	onRotateCustom: (name: string) => Promise<CustomKey | null>;
 	/** 删除指定名称的自定义密钥 */
 	onDeleteCustom: (name: string) => Promise<void>;
 }
@@ -564,15 +564,22 @@ function saveCustomCollapsed(collapsed: boolean): void {
 	}
 }
 
-/** 一行自定义密钥：名称 + 密钥 + 复制/轮换/删除 */
+/**
+ * 一行自定义密钥：名称 + 密钥尾缀 + 复制/轮换/删除
+ *
+ * 密钥只展示末尾 8 位：完整密钥比主密钥还长，列表里全部展开
+ * 既占地方又没有意义；需要完整值时点「复制」即可。
+ */
 function customKeyRow(
 	entry: CustomKey,
 	handlers: PortalHandlers,
 ): HTMLElement {
 	const row = el('div', { class: 'custom-key-row' });
 	const name = el('code', { class: 'custom-key-name mono' }, [entry.name]);
-	const value = secretValue(entry.key);
-	value.classList.add('custom-key-value');
+	// 尾缀同样用等宽字体，但不做模糊：它不显示敏感信息
+	const suffix = el('code', { class: 'custom-key-suffix mono', title: t('customKeySuffixHint') }, [
+		`…${entry.key.slice(-8)}`,
+	]);
 
 	const remove = el('button', { class: 'btn small ghost danger', type: 'button' }, [t('delete')]);
 	remove.addEventListener('click', () => {
@@ -590,23 +597,60 @@ function customKeyRow(
 			trigger: rotate,
 			text: t('customKeyRotateConfirm', { name: entry.name }),
 			confirmLabel: t('rotate'),
-			onConfirm: () => handlers.onRotateCustom(entry.name),
+			onConfirm: async () => {
+				const rotated = await handlers.onRotateCustom(entry.name);
+				// 轮换后直接把新值摆出来：旧值已失效，用户此刻正需要它
+				if (rotated) {
+					showCustomKeyModal(rotate, rotated);
+				}
+			},
 		});
 	});
 
-	row.append(name, value, copyButton(entry.key), rotate, remove);
+	// 三个按钮单独成组，靠右对齐；窄屏换行时整组另起一行并靠左
+	const actions = el('div', { class: 'custom-key-actions' }, [copyButton(entry.key), rotate, remove]);
+
+	row.append(name, suffix, actions);
 	return row;
 }
 
 /**
- * 创建表单：名称输入 + 创建按钮
+ * 创建/轮换后展示完整密钥的内容
  *
- * 名称规则与后端一致（大小写字母/数字/中划线，字母开头，
- * 不以中划线结尾，≤ 32）。前端校验只是为了及时反馈，
- * 服务端仍会重新校验。
+ * 完整密钥只在创建与轮换的响应里出现一次（列表只保留尾缀），
+ * 因此这一步必须把完整值摆出来并给一个复制按钮。
  */
-function customKeyForm(handlers: PortalHandlers): HTMLElement {
-	const form = el('div', { class: 'custom-key-form' });
+function customKeyRevealNodes(entry: CustomKey, rotated = false): HTMLElement[] {
+	const done = el('button', { class: 'btn primary modal-action', type: 'button' }, [t('done')]);
+	done.addEventListener('click', () => closeModal());
+	return [
+		el('p', { class: 'modal-text' }, [
+			t(rotated ? 'customKeyRotatedTitle' : 'customKeyCreatedTitle', { name: entry.name }),
+		]),
+		el('code', { class: 'modal-key mono' }, [entry.key]),
+		el('p', { class: 'modal-hint dim' }, [t('customKeyCreatedHint')]),
+		copyButton(entry.key),
+		done,
+	];
+}
+
+/** 弹出展示完整密钥的窗口（轮换后使用） */
+function showCustomKeyModal(trigger: HTMLElement, entry: CustomKey): void {
+	const nodes = customKeyRevealNodes(entry, true);
+	openModal(trigger, 'rotate', nodes, nodes.find(n => n instanceof HTMLButtonElement && n.classList.contains('primary')));
+}
+
+/**
+ * 弹出「创建自定义密钥」窗口
+ *
+ * 分两步，在同一个弹窗内换内容：先填名称，创建成功后原地换成密钥内容。
+ * 名称规则与后端一致（大小写字母/数字/中划线，字母开头，不以中划线结尾，≤ 32）；
+ * 前端校验只为及时反馈，服务端仍会重新校验。
+ */
+function openCreateCustomKeyModal(trigger: HTMLElement, handlers: PortalHandlers): void {
+	const step = el('div', { class: 'modal-step' });
+	const error = el('p', { class: 'custom-key-error dim' });
+
 	const input = el('input', {
 		'class': 'text-input mono',
 		'type': 'text',
@@ -614,9 +658,8 @@ function customKeyForm(handlers: PortalHandlers): HTMLElement {
 		'maxlength': String(CUSTOM_KEY_NAME_MAX_LENGTH),
 		'aria-label': t('customKeyNameLabel'),
 	}) as HTMLInputElement;
-
-	const submit = el('button', { class: 'btn small primary', type: 'button' }, [t('customKeyCreate')]);
-	const error = el('p', { class: 'custom-key-error dim' });
+	const cancel = el('button', { class: 'btn ghost modal-action', type: 'button' }, [t('cancel')]);
+	const submit = el('button', { class: 'btn primary modal-action', type: 'button' }, [t('customKeyCreate')]);
 
 	const run = async () => {
 		const name = input.value.trim();
@@ -629,15 +672,17 @@ function customKeyForm(handlers: PortalHandlers): HTMLElement {
 		// 提交期间禁用，避免连点产生同名请求（服务端仍会判重）
 		submit.disabled = true;
 		input.disabled = true;
-		try {
-			await handlers.onCreateCustom(name);
+		const created = await handlers.onCreateCustom(name);
+		if (created) {
+			// 创建成功：同一个弹窗内换成密钥内容
+			step.replaceChildren(...customKeyRevealNodes(created));
+			return;
 		}
-		finally {
-			submit.disabled = false;
-			input.disabled = false;
-		}
+		submit.disabled = false;
+		input.disabled = false;
 	};
 
+	cancel.addEventListener('click', () => closeModal());
 	submit.addEventListener('click', () => void run());
 	input.addEventListener('keydown', (ev) => {
 		if (ev.key === 'Enter') {
@@ -646,26 +691,32 @@ function customKeyForm(handlers: PortalHandlers): HTMLElement {
 		}
 	});
 
-	// 错误提示跟在表单后面；两者同一个包装层，便于窄屏下一起换行
-	const wrapper = el('div', { class: 'custom-key-form-wrap' });
-	form.append(input, submit);
-	wrapper.append(form, error);
-	return wrapper;
+	step.append(
+		el('p', { class: 'modal-text' }, [t('customKeyCreateTitle')]),
+		input,
+		error,
+		cancel,
+		submit,
+	);
+	openModal(trigger, 'rotate', [step], input);
 }
 
 /**
  * 自定义密钥区块
  *
- * 折叠时只隐藏列表：「创建」按钮仍在，因为它是这个功能的入口，
- * 隐藏它等于把入口藏起来。折叠状态存在 localStorage。
+ * 「创建」按钮在标题右侧，与折叠按钮同排；列表整体包在一个框里。
+ * 折叠时只隐藏那个框，创建按钮仍在——它是功能入口。
  */
 function customKeysSection(data: PortalData, handlers: PortalHandlers): HTMLElement {
 	const wrapper = el('div', { class: 'portal-section custom-keys' });
 	const head = el('div', { class: 'portal-label' }, [t('customKeys')]);
 	const count = el('span', { class: 'portal-hint mono' }, [String(data.customKeys.length)]);
 
+	const create = el('button', { class: 'btn small ghost', type: 'button' }, [t('customKeyCreate')]);
+	create.addEventListener('click', () => openCreateCustomKeyModal(create, handlers));
+
 	const toggle = el('button', { class: 'collapse-toggle', type: 'button' }) as HTMLButtonElement;
-	head.append(count, el('span', { class: 'portal-label-extra' }, [toggle]));
+	head.append(count, el('span', { class: 'portal-label-extra' }, [create, toggle]));
 	wrapper.append(head);
 
 	const bodyWrapper = el('div', { class: 'custom-keys-body' });
@@ -679,10 +730,7 @@ function customKeysSection(data: PortalData, handlers: PortalHandlers): HTMLElem
 		list.append(el('p', { class: 'notice-text dim' }, [t('customKeysEmpty')]));
 	}
 	bodyWrapper.append(list);
-
-	// 创建表单始终在外层：折叠时也要能创建
-	const form = customKeyForm(handlers);
-	wrapper.append(bodyWrapper, form);
+	wrapper.append(bodyWrapper);
 
 	/** 折叠状态的唯一渲染入口：列表可见性、按钮文案与 aria 都在这里同步 */
 	const applyCollapsed = (collapsed: boolean) => {

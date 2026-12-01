@@ -839,10 +839,13 @@ Key 创建失败但用户资格正常时：
   - 复制按钮读的是原始字符串，与是否可见无关，因此遮挡不影响任何功能。
   - `prefers-reduced-motion` 下取消过渡，直接切换。
 - 「API 密钥」区块下方是「自定义 API 密钥」区块：
-  - 每行左侧显示名称（`<code class="custom-key-name">`），右侧是密钥与复制 / 轮换 / 删除；
-  - 密钥与主密钥一样默认模糊（共用 `.secret-value`），悬停或点击后清晰；
+  - 列表里**只显示密钥末 8 位**（`…` + 尾号），完整值只出现在创建/轮换后的弹窗里，并配一个复制按钮。名称不截断（它是最主要的识别手段），密钥不再占一整行。
+  - 每行是「名称 + 密钥尾号 + 三个操作按钮」，名称与尾号都用等宽字体；
+  - 复制 / 轮换 / 删除靠右对齐，窄屏时整组换到下一行并靠左（与名称左边缘对齐）；
   - 轮换与删除都要二次确认：两者都会让已配置的客户端立即失效；
-  - 「创建自定义 API 密钥」表单始终可见，折叠时也不隐藏——它是该功能的入口；
+  - 「创建自定义 API 密钥」按钮位于区块标题右侧（与折叠按钮同排），点击弹出两步弹窗：先填名称，创建成功后在同一弹窗内展示完整密钥；
+  - 轮换同样会弹出该窗口展示新密钥：旧值已失效，用户此刻正需要它。两处标题分别为「已创建 {name}」与「已轮换 {name}」；
+  - 所有行整体包在一个带边框的框里（`.custom-keys-body`），折叠时整个框隐藏，但标题右侧的创建按钮始终可见；
   - 区块可折叠，折叠状态存 `localStorage`（键 `cpa-custom-keys-collapsed`），默认展开；
   - 前端用 `src/shared/key-rules.ts` 的同一份正则做即时校验，服务端仍会复核。
 - 「调用地址」区块右上角提供 **完整 URL** 开关：关闭（默认）显示客户端环境变量该填的基址，打开显示可直接调用的完整接口路径；状态保存在 `localStorage`（键 `cpa-full-url`），并作用于该区块内的所有地址。复制按钮复制当前显示的内容。
@@ -1131,7 +1134,8 @@ const STATIC_PATH_REGEX = /(?!\/api(?:\/|$)).*/;
 
 规则：
 
-1. **凡是改动了 `src/frontend/**`、`public/css/style.css` 或 `public/locales/*.json` 的提交，都必须运行 `pnpm build` 并一并提交 `public/index.html` 与 `public/sw.js` 的改动。** 哈希变了却只提交源码，会让 `index.html` 指向已被 `rimraf` 清掉的旧文件，也让 service worker 的预缓存清单与实际产物脱节。
+1. **凡是改动了 `src/frontend/**` 的提交，都必须运行 `pnpm build`，并在哈希变化时一并提交 `public/index.html` 与 `public/sw.js`。** 哈希变了却只提交源码，会让 `index.html` 指向已被 `rimraf` 清掉的旧文件，也让 service worker 的预缓存清单与实际产物脱节。
+   - 只改 `public/css/style.css`、`public/locales/*.json`、`public/index.html` 这类**静态资源**不会进入 JS bundle，哈希保持不变，两个引用文件也就无需改动（`copyStatic()` 会把 `public/` 原样复制进 `dist/public/`）。改完仍要 `pnpm build` 确认产物完整，但不必为了「有改动」而制造 diff。
 2. 只改后端（`src/config`、`src/controller`、`src/service` 等）或纯文档时不会改变前端哈希，此时两个文件保持不变，不要为了「有改动」而手工改哈希。
 3. **不要手工修改哈希**。`main-<hash>` 由 esbuild 的内容哈希决定；手写一个值会让 `index.html`、`sw.js` 与实际产物三者不一致。`scripts` 里没有专门的哈希同步命令，`pnpm build` 会同时完成构建与回写。
 4. 回写逻辑对 `main.js`（watch 模式的固定名）与 `main-<hash>.js` 都兼容；一旦两个文件里都找不到任何 `/assets/main*.js` 引用，`updateAssetRef()` 会抛错而不是静默跳过——应修正引用而不是绕过。

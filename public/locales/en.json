@@ -66,7 +66,7 @@
 	"loading": "Loading…",
 	"loadFailed": "Failed to load. Check your connection and try again.",
 	"customKeys": "Custom API keys",
-	"customKeysEmpty": "No custom keys yet. Enter a name below to create one.",
+	"customKeysEmpty": "No custom keys yet.",
 	"customKeyNameLabel": "Custom key name",
 	"customKeyNamePlaceholder": "e.g. my-laptop",
 	"customKeyCreate": "Create custom API key",
@@ -74,12 +74,16 @@
 	"customKeyNameTaken": "That name is already in use, please pick another",
 	"customKeyNotFound": "Key not found; it may have been deleted elsewhere",
 	"customKeyFailed": "Operation failed, please try again later",
-	"customKeyCreated": "Created custom key {name}",
-	"customKeyRotated": "Rotated custom key {name}",
 	"customKeyDeleted": "Deleted custom key {name}",
 	"customKeyRotateConfirm": "Rotating {name} invalidates its old key immediately, so configured clients must be updated. Continue?",
 	"customKeyDeleteConfirm": "Deleting {name} takes effect immediately and cannot be undone. Continue?",
 	"collapse": "Collapse",
 	"expand": "Expand",
-	"delete": "Delete"
+	"delete": "Delete",
+	"customKeyCreateTitle": "New custom API key",
+	"customKeyCreatedTitle": "Created {name}",
+	"customKeyCreatedHint": "This is the only time the full key is shown; afterwards only the tail is visible. Copy it now.",
+	"customKeySuffixHint": "Only the key's tail is shown; use Copy for the full value",
+	"done": "Done",
+	"customKeyRotatedTitle": "Rotated {name}"
 }
