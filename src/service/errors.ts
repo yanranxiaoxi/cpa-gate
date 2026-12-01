@@ -29,3 +29,19 @@ export class RotateIncompleteError extends Error {
 		this.token = token;
 	}
 }
+
+/** 自定义密钥名称已存在 */
+export class CustomKeyExistsError extends Error {
+	public constructor(name: string) {
+		super(`Custom key name already in use: ${name}`);
+		this.name = 'CustomKeyExistsError';
+	}
+}
+
+/** 找不到指定名称的自定义密钥 */
+export class CustomKeyNotFoundError extends Error {
+	public constructor(name: string) {
+		super(`Custom key not found: ${name}`);
+		this.name = 'CustomKeyNotFoundError';
+	}
+}

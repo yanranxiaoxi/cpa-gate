@@ -64,5 +64,22 @@
 	"notEligibleText": "You are no longer in an allowed group or user list, so your API key has been removed. Contact an administrator if you believe this is a mistake.",
 	"retry": "Retry",
 	"loading": "Loading…",
-	"loadFailed": "Failed to load. Check your connection and try again."
+	"loadFailed": "Failed to load. Check your connection and try again.",
+	"customKeys": "Custom API keys",
+	"customKeysEmpty": "No custom keys yet. Enter a name below to create one.",
+	"customKeyNameLabel": "Custom key name",
+	"customKeyNamePlaceholder": "e.g. my-laptop",
+	"customKeyCreate": "Create custom API key",
+	"customKeyNameInvalid": "Names may contain letters, digits and hyphens, must start with a letter, cannot end with a hyphen, and are at most 32 characters",
+	"customKeyNameTaken": "That name is already in use, please pick another",
+	"customKeyNotFound": "Key not found; it may have been deleted elsewhere",
+	"customKeyFailed": "Operation failed, please try again later",
+	"customKeyCreated": "Created custom key {name}",
+	"customKeyRotated": "Rotated custom key {name}",
+	"customKeyDeleted": "Deleted custom key {name}",
+	"customKeyRotateConfirm": "Rotating {name} invalidates its old key immediately, so configured clients must be updated. Continue?",
+	"customKeyDeleteConfirm": "Deleting {name} takes effect immediately and cannot be undone. Continue?",
+	"collapse": "Collapse",
+	"expand": "Expand",
+	"delete": "Delete"
 }

@@ -2,9 +2,11 @@ import type { IContext } from '../utils/interface';
 import type { SessionUser } from '../utils/session';
 import { CONFIG } from '../config/config';
 import { listModels } from '../service/cpa';
-import { LockTimeoutError, RotateIncompleteError } from '../service/errors';
+import { CustomKeyExistsError, CustomKeyNotFoundError, LockTimeoutError, RotateIncompleteError } from '../service/errors';
 import { isEligible } from '../service/keycloak';
-import { ensureUserKey, findUserKey, rotateUserKey } from '../service/keys';
+import { createCustomKey, deleteCustomKey, ensureUserKey, findUserKey, listCustomKeys, rotateCustomKey, rotateUserKey } from '../service/keys';
+import { CUSTOM_KEY_NAME_RE } from '../shared/key-rules';
+import { readJsonBody } from '../utils/body';
 import { isSameOriginRequest } from '../utils/csrf';
 import { getSessionUser, sendJson } from '../utils/respond';
 import { Controller } from './controller';
@@ -149,6 +151,13 @@ class Portal extends Controller {
 
 		const models = token ? await listModels(token) : { models: [], unavailable: true };
 		const keycordon = keycordonData();
+		// 自定义密钥的名称直接编码在密钥里，这里读出列表即可，无需本地存储
+		const customKeys = token
+			? await listCustomKeys(user.sub).catch((ex) => {
+					ctx.logger.error('failed to list custom keys', ex);
+					return [];
+				})
+			: [];
 
 		sendJson(ctx.res, 200, {
 			eligible,
@@ -160,9 +169,148 @@ class Portal extends Controller {
 			...(tokenError ? { tokenError } : {}),
 			models: models.models,
 			modelsUnavailable: models.unavailable,
+			customKeys: customKeys.map(item => ({ name: item.name, key: item.key })),
 			// 未启用 KeyCordon 时整个字段省略，前端据此决定是否渲染开关
 			...(keycordon ? { keycordon } : {}),
 		});
+	}
+
+	/**
+	 * 自定义密钥接口的公共前置：登录、同源、资格校验
+	 *
+	 * 自定义密钥同样会消耗上游的客户端额度，因此与主密钥一样要求用户仍有资格；
+	 * 资格无法确认时 fail closed（503），而不是先建了再在下一轮清理里删掉。
+	 */
+	private async guardCustomKey(ctx: IContext): Promise<SessionUser | null> {
+		const user = requireUser(ctx);
+		if (!user) {
+			return null;
+		}
+		ctx.res.setHeader('Cache-Control', 'no-store');
+
+		if (!isSameOriginRequest(ctx)) {
+			ctx.logger.warn('rejected cross-site custom key request');
+			sendJson(ctx.res, 403, { error: 'cross_site_request_blocked' });
+			return null;
+		}
+
+		const status = await isEligible(user.sub);
+		if (status === 'unavailable') {
+			sendJson(ctx.res, 503, { error: 'verification_unavailable' });
+			return null;
+		}
+		if (status !== 'eligible') {
+			sendJson(ctx.res, 403, { error: 'not_eligible' });
+			return null;
+		}
+		return user;
+	}
+
+	/** 从请求体取名称；缺省或非法时写响应并返回 null */
+	private async requireKeyName(ctx: IContext): Promise<string | null> {
+		const body = await readJsonBody(ctx);
+		if (!body.ok) {
+			sendJson(ctx.res, 400, { error: body.error });
+			return null;
+		}
+		const raw = body.value.name;
+		if (typeof raw !== 'string') {
+			sendJson(ctx.res, 400, { error: 'invalid_name' });
+			return null;
+		}
+		// 正则本身已含长度上限（1–32），不必再单独比较长度
+		const name = raw.trim();
+		if (!CUSTOM_KEY_NAME_RE.test(name)) {
+			sendJson(ctx.res, 400, { error: 'invalid_name' });
+			return null;
+		}
+		return name;
+	}
+
+	/**
+	 * 把自定义密钥操作的异常映射成响应
+	 *
+	 * 三个接口的错误集合高度重叠，只有「哪几种错误可能出现」不同，
+	 * 因此合并成一处：少写两遍相同的分支，也避免新增错误码时漏改某一路。
+	 */
+	private sendCustomKeyError(ctx: IContext, ex: unknown, action: 'create' | 'rotate' | 'delete'): void {
+		if (ex instanceof CustomKeyExistsError) {
+			sendJson(ctx.res, 409, { error: 'name_taken' });
+			return;
+		}
+		if (ex instanceof CustomKeyNotFoundError) {
+			sendJson(ctx.res, 404, { error: 'not_found' });
+			return;
+		}
+		if (ex instanceof RotateIncompleteError) {
+			// 新密钥已可用、旧密钥未删掉：把新密钥交给用户，避免他手里一枚都没有
+			sendJson(ctx.res, 502, { error: 'rotate_incomplete', key: ex.token });
+			return;
+		}
+		if (ex instanceof LockTimeoutError) {
+			sendJson(ctx.res, 409, { error: 'busy' });
+			return;
+		}
+		ctx.logger.error(`${action} custom key failed`, ex);
+		sendJson(ctx.res, 502, { error: 'cpa_unavailable' });
+	}
+
+	/** POST /api/keys/custom：创建自定义密钥 */
+	public async createCustom(ctx: IContext) {
+		const user = await this.guardCustomKey(ctx);
+		if (!user) {
+			return;
+		}
+		const name = await this.requireKeyName(ctx);
+		if (!name) {
+			return;
+		}
+
+		try {
+			sendJson(ctx.res, 201, { name, key: await createCustomKey(user.sub, name) });
+		}
+		catch (ex) {
+			this.sendCustomKeyError(ctx, ex, 'create');
+		}
+	}
+
+	/** POST /api/keys/custom/rotate：轮换指定名称的自定义密钥 */
+	public async rotateCustom(ctx: IContext) {
+		const user = await this.guardCustomKey(ctx);
+		if (!user) {
+			return;
+		}
+		const name = await this.requireKeyName(ctx);
+		if (!name) {
+			return;
+		}
+
+		try {
+			sendJson(ctx.res, 200, { name, key: await rotateCustomKey(user.sub, name) });
+		}
+		catch (ex) {
+			this.sendCustomKeyError(ctx, ex, 'rotate');
+		}
+	}
+
+	/** POST /api/keys/custom/delete：删除指定名称的自定义密钥 */
+	public async deleteCustom(ctx: IContext) {
+		const user = await this.guardCustomKey(ctx);
+		if (!user) {
+			return;
+		}
+		const name = await this.requireKeyName(ctx);
+		if (!name) {
+			return;
+		}
+
+		try {
+			await deleteCustomKey(user.sub, name);
+			sendJson(ctx.res, 200, { name });
+		}
+		catch (ex) {
+			this.sendCustomKeyError(ctx, ex, 'delete');
+		}
 	}
 
 	/** POST /api/token/rotate */

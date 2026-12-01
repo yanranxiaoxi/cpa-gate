@@ -386,14 +386,37 @@ ALLOWED_USERS=0f8fad5b-d9cb-469f-a165-70867728950e,email:contractor@example.com,
 ^([A-Za-z0-9_-]{1,128})\.([A-Za-z0-9_-]{43})$
 ```
 
-不匹配的 Key 视为“非本服务管理”，清理过程绝不能删除。
+#### 自定义密钥
+
+用户还可以创建多枚自定义密钥，格式为：
+
+```text
+<userId>.<name>.<random>
+```
+
+- `name`：用户在页面上输入，规则为「大小写字母、数字、中划线，字母开头，不以中划线结尾，1–32 字符」，
+  校验规则定义在 `src/shared/key-rules.ts`，前后端共用同一份。
+- 名称直接编码在密钥串里，列出密钥时从中解析即可，**不需要任何本地存储**——
+  这是保持「无数据库」的前提。同一用户不允许重名，否则无法按名称定位。
+- 末尾的 `<random>` 与主密钥一致（32 字节 base64url，43 字符）。
+
+解析规则（`parseManagedKey`）：按 `.` 分段，只接受 2 段（主密钥）或 3 段（自定义密钥）；
+末段必须匹配 43 位随机串，中间段必须满足名称规则。任一不满足即视为“非本服务管理”，
+清理过程绝不能删除。
+
+主密钥与自定义密钥的边界：
+
+- `findUserKey` / `rotateUserKey` **只处理无名称的密钥**：轮换主密钥不应影响用户自建的那几枚。
+- 清理（`pruneKeys`）按 `userId` 处理全部受管密钥，两类一并撤下——资格失效就该全部收回。
+- 自定义密钥**不设数量上限**。为避免「列全部再筛选」随存量线性变慢，按名称定位的操作（判重、轮换、删除）走 `findCustomKey()`，只做一次全表扫描并比对名称，不构造中间数组。
 
 ### 5.3 为什么可以无数据库
 
 - 给定用户 ID，查找 Key：扫描 CLIProxyAPI Key 列表，取 `startsWith("<userId>.")` 的项。
 - 给定 Key，反查用户：取第一个 `.` 之前的部分。
 - 轮换：新增新 Key，删除同前缀旧 Key。
-- 清理：遍历 Key 列表，对每个用户 ID 查询 Keycloak。
+- 清理：遍历 Key 列表，按第一个 `.` 之前的前缀分组，再对每个用户 ID 查询 **一次** Keycloak。
+- 前缀筛选（`keyOwner()`）与完整解析（`parseManagedKey()`）是两件事：前者只切第一个点，用来把候选缩小到某个用户名下；后者才校验后半段格式。分组的 Keycloak 开销只与**用户数**有关，与某个用户持有多少枚密钥无关。
 
 ---
 
@@ -618,8 +641,22 @@ Cookie: cpa_session=...
 
 | 方法 | 路径 | 鉴权 | 说明 |
 | --- | --- | --- | --- |
-| `GET` | `/api/portal` | 会话 | 页面数据：调用地址、API 密钥、模型 |
-| `POST` | `/api/token/rotate` | 会话 | 轮换 API 密钥 |
+| `GET` | `/api/portal` | 会话 | 页面数据：调用地址、API 密钥、自定义密钥、模型 |
+| `POST` | `/api/token/rotate` | 会话 | 轮换主密钥 |
+| `POST` | `/api/keys/custom` | 会话 | 创建自定义密钥（body: `{ "name": "..." }`） |
+| `POST` | `/api/keys/custom/rotate` | 会话 | 轮换指定名称的自定义密钥 |
+| `POST` | `/api/keys/custom/delete` | 会话 | 删除指定名称的自定义密钥 |
+
+三个自定义密钥接口的共同约定：
+
+- 均要求登录、同源（否则 `403 cross_site_request_blocked`）与 Keycloak 资格校验
+  （`unavailable` 时 fail closed 返回 503）。
+- 请求体为 JSON，上限 8 KiB（`utils/body.ts`）；非法 JSON 返回 `400 invalid_json`，
+  非对象返回 `400 not_object`，超限返回 `400 too_large`。
+- 名称非法返回 `400 invalid_name`；重名返回 `409 name_taken`；目标不存在返回
+  `404 not_found`；互斥锁超时返回 `409 busy`。
+- 轮换失败但新密钥已生效时返回 `502 rotate_incomplete` 并附上新密钥，
+  与主密钥轮换的处理一致。
 
 `/api/portal` 在 Key 已存在时不再查询 Keycloak；只有 Key 缺失时才重新校验资格并补发。因此被清理的用户刷新页面不会自动拿回 Key。
 
@@ -637,9 +674,14 @@ Cookie: cpa_session=...
   },
   "token": "0f8fad5b-d9cb-469f-a165-70867728950e.Kx3n...",
   "models": ["claude-sonnet-4", "gpt-5"],
-  "modelsUnavailable": false
+  "modelsUnavailable": false,
+  "customKeys": [
+    { "name": "my-laptop", "key": "<userId>.my-laptop.<random>" }
+  ]
 }
 ```
+
+`customKeys` 的名称由服务端从密钥串解析得到，不使用任何额外存储。
 
 - `callUrl` 与 `endpoints.openai.base` 相同，保留它是为了兼容旧前端。
 - `endpoints.*.base` 是客户端环境变量该填的值；`endpoints.*.full` 是完整接口路径，仅用于页面「完整 URL」开关。
@@ -796,6 +838,13 @@ Key 创建失败但用户资格正常时：
   - 模糊期间 `user-select: none`，避免用全选提取明文；`.secret-value` 本身保留 `tabindex="0"`，键盘可达。
   - 复制按钮读的是原始字符串，与是否可见无关，因此遮挡不影响任何功能。
   - `prefers-reduced-motion` 下取消过渡，直接切换。
+- 「API 密钥」区块下方是「自定义 API 密钥」区块：
+  - 每行左侧显示名称（`<code class="custom-key-name">`），右侧是密钥与复制 / 轮换 / 删除；
+  - 密钥与主密钥一样默认模糊（共用 `.secret-value`），悬停或点击后清晰；
+  - 轮换与删除都要二次确认：两者都会让已配置的客户端立即失效；
+  - 「创建自定义 API 密钥」表单始终可见，折叠时也不隐藏——它是该功能的入口；
+  - 区块可折叠，折叠状态存 `localStorage`（键 `cpa-custom-keys-collapsed`），默认展开；
+  - 前端用 `src/shared/key-rules.ts` 的同一份正则做即时校验，服务端仍会复核。
 - 「调用地址」区块右上角提供 **完整 URL** 开关：关闭（默认）显示客户端环境变量该填的基址，打开显示可直接调用的完整接口路径；状态保存在 `localStorage`（键 `cpa-full-url`），并作用于该区块内的所有地址。复制按钮复制当前显示的内容。
 - 启用 KeyCordon 时，**完整 URL** 左侧再多一个 **KeyCordon 隐私保护** 开关（`localStorage` 键 `cpa-keycordon`）：
   - 四态：`true` / `false` / 未选择 / 服务端强制（`defaultOn === 'force'`）。未选择时采用服务端下发的 `defaultOn`；一旦用户切换过就以 `localStorage` 为准，环境变量只作首次默认值。强制态下开关渲染为只读（`disabled` + `.switch-locked`），忽略 `localStorage`，地址恒为 KeyCordon。

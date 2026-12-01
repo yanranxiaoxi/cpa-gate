@@ -529,6 +529,122 @@ main.container {
 	}
 }
 
+/* ===== 自定义密钥 ===== */
+.custom-keys {
+	margin-top: 4px;
+}
+
+.custom-key-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+	padding: 6px 0;
+}
+
+/* 行间分隔线：只在相邻行之间画，首行不需要 */
+.custom-key-row + .custom-key-row {
+	border-top: 1px dashed var(--border);
+}
+
+/* 名称列固定宽度，保证所有密钥框左边缘对齐 */
+.custom-key-name {
+	flex: 0 0 auto;
+	min-width: 6em;
+	max-width: 12em;
+	padding: 2px 8px;
+	border-radius: 999px;
+	background: var(--card-soft);
+	border: 1px solid var(--border);
+	font-size: 0.78rem;
+	color: var(--text-dim);
+	/* 名称最长 32 字符，极端情况下截断而不是撑破卡片 */
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.custom-key-value {
+	flex: 1 1 240px;
+}
+
+.custom-key-form {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+	margin-top: 8px;
+}
+
+.text-input {
+	flex: 1 1 200px;
+	min-width: 0;
+	padding: 6px 10px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-sm);
+	background: var(--bg);
+	color: var(--text);
+	font-size: 0.85rem;
+}
+
+.text-input:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 1px;
+}
+
+.text-input:disabled {
+	opacity: 0.6;
+}
+
+.custom-key-error {
+	margin: 6px 0 0;
+	font-size: 0.78rem;
+	color: var(--danger);
+	/* 无错误时不占位 */
+	min-height: 0;
+}
+
+.custom-key-error:empty {
+	display: none;
+}
+
+/* 折叠按钮：贴齐标签右侧，与开关区分开（它是普通按钮，不是开关） */
+.collapse-toggle {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 0;
+	border: none;
+	background: transparent;
+	color: var(--text-dim);
+	font-size: 0.72rem;
+	font-weight: 500;
+	cursor: pointer;
+	letter-spacing: 0;
+	text-transform: none;
+}
+
+.collapse-toggle:hover {
+	color: var(--text);
+}
+
+.collapse-toggle:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+	border-radius: 4px;
+}
+
+.collapse-chevron {
+	font-size: 0.7rem;
+	line-height: 1;
+}
+
+/* 删除按钮用危险色，避免与轮换混淆 */
+.btn.danger {
+	color: var(--danger);
+	border-color: color-mix(in srgb, var(--danger) 40%, var(--border));
+}
+
 /* ===== 兼容地址列表（调用地址下方） ===== */
 .endpoint-list {
 	margin-top: 12px;
@@ -885,6 +1001,12 @@ body.modal-open {
 
 	.portal-value {
 		flex-basis: 100%;
+	}
+
+	/* 窄屏下名称独占一行，密钥与按钮换行后仍保持对齐 */
+	.custom-key-name {
+		flex-basis: 100%;
+		max-width: none;
 	}
 
 	/* 窄屏放不下三列，回到「标签在上、地址在下」的堆叠布局 */

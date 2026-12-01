@@ -1,11 +1,20 @@
 import { randomBytes } from 'node:crypto';
+import { CUSTOM_KEY_NAME_RE } from '../shared/key-rules';
 import logger from '../utils/logger';
 import { deleteKey, ensureKey, listKeys } from './cpa';
-import { LockTimeoutError, RotateIncompleteError } from './errors';
+import { CustomKeyExistsError, CustomKeyNotFoundError, LockTimeoutError, RotateIncompleteError } from './errors';
 import { isEligible } from './keycloak';
 
-/** 本服务创建并管理的 Key：<userId>.<32 字节 base64url> */
-const MANAGED_KEY_RE = /^([\w-]{1,128})\.([\w-]{43})$/;
+/**
+ * 本服务创建并管理的 Key，两种形态：
+ * - 主密钥：`<userId>.<43 位 base64url>`
+ * - 自定义密钥：`<userId>.<name>.<43 位 base64url>`
+ *
+ * 两种共用同一个解析入口，靠字段数区分。`name` 的字符集比 `userId` 窄
+ * （见 CUSTOM_KEY_NAME_RE），因此第二段只要不是 43 位随机串就必是名称。
+ */
+const RANDOM_PART_RE = /^[\w-]{43}$/;
+
 /** 用户 ID 只允许出现在 Key 前缀中，不能包含分隔符 */
 const USER_ID_RE = /^[\w-]{1,128}$/;
 /** 单个 Key 操作最长等待时间（清理接口并发时返回 409） */
@@ -14,6 +23,8 @@ const LOCK_TIMEOUT_MS = 30_000;
 export interface ParsedKey {
 	userId: string;
 	random: string;
+	/** 自定义密钥的名称；主密钥为 undefined */
+	name?: string;
 }
 
 export type PruneReason = 'user_not_found' | 'user_disabled' | 'not_allowed';
@@ -100,15 +111,45 @@ export function isValidUserId(userId: string): boolean {
 	return USER_ID_RE.test(userId);
 }
 
-/** 解析本服务管理的 Key；非本服务 Key 返回 null */
+/**
+ * 解析本服务管理的 Key；非本服务 Key 返回 null
+ *
+ * 两种形态共用一个入口：末一段必须是 43 位随机串；
+ * 除此之外只允许两段（主密钥）或三段（自定义密钥，中间是名称）。
+ * 名称不满足 CUSTOM_KEY_NAME_RE 时也判为非本服务 Key，
+ * 避免把别人恰好长成这个样子的 Key 当成自己的去删。
+ */
 export function parseManagedKey(key: string): ParsedKey | null {
-	const match = MANAGED_KEY_RE.exec(key);
-	return match ? { userId: match[1], random: match[2] } : null;
+	const segments = key.split('.');
+	if (segments.length !== 2 && segments.length !== 3) {
+		return null;
+	}
+	const [userId, ...rest] = segments;
+	if (!USER_ID_RE.test(userId)) {
+		return null;
+	}
+	const random = rest[rest.length - 1];
+	if (!RANDOM_PART_RE.test(random)) {
+		return null;
+	}
+	if (rest.length === 1) {
+		return { userId, random };
+	}
+	const name = rest[0];
+	if (!CUSTOM_KEY_NAME_RE.test(name)) {
+		return null;
+	}
+	return { userId, name, random };
 }
 
-/** 生成新 Key */
+/** 生成主密钥：<userId>.<random> */
 export function buildKey(userId: string): string {
 	return `${userId}.${randomBytes(32).toString('base64url')}`;
+}
+
+/** 生成自定义密钥：<userId>.<name>.<random> */
+export function buildCustomKey(userId: string, name: string): string {
+	return `${userId}.${name}.${randomBytes(32).toString('base64url')}`;
 }
 
 /** 日志/响应中的 Key 脱敏：保留前 8 位与后 4 位 */
@@ -125,7 +166,9 @@ export function maskKey(key: string): string {
 export async function findUserKey(userId: string): Promise<string | null> {
 	const keys = await listKeys();
 	for (let i = keys.length - 1; i >= 0; i--) {
-		if (parseManagedKey(keys[i])?.userId === userId) {
+		const parsed = parseManagedKey(keys[i]);
+		// 只认主密钥：自定义密钥不能冒充主密钥被展示或轮换
+		if (parsed?.userId === userId && !parsed.name) {
 			return keys[i];
 		}
 	}
@@ -166,7 +209,9 @@ export async function rotateUserKey(userId: string): Promise<string> {
 		try {
 			const keys = await listKeys();
 			for (const key of keys) {
-				if (key !== next && parseManagedKey(key)?.userId === userId) {
+				const parsed = parseManagedKey(key);
+				// 只删主密钥：轮换主密钥不应影响用户自建的那几枚
+				if (key !== next && parsed?.userId === userId && !parsed.name) {
 					await deleteKey(key);
 				}
 			}
@@ -177,6 +222,118 @@ export async function rotateUserKey(userId: string): Promise<string> {
 		}
 		logger.info(`rotated key for user ${userId}: ${maskKey(next)}`);
 		return next;
+	}
+	finally {
+		release();
+	}
+}
+
+/** 一枚自定义密钥的展示信息 */
+export interface CustomKey {
+	/** 名称（已从密钥串里解析） */
+	name: string;
+	/** 完整密钥，仅在创建/轮换响应中下发 */
+	key: string;
+}
+
+/**
+ * 按名称查找某个用户的自定义密钥
+ *
+ * 创建时只需判重、轮换/删除只需定位一枚，都不需要列出全部；
+ * 数量不设上限后，「列全部再筛选」会随用户存量线性变慢，因此单独提供这一查找。
+ */
+export async function findCustomKey(userId: string, name: string): Promise<string | null> {
+	const keys = await listKeys();
+	for (const key of keys) {
+		const parsed = parseManagedKey(key);
+		if (parsed?.userId === userId && parsed.name === name) {
+			return key;
+		}
+	}
+	return null;
+}
+
+/**
+ * 列出用户的自定义密钥
+ *
+ * 名称直接从密钥串里解析，不需要任何本地存储。
+ * 排序按 CLIProxyAPI 列表顺序（即创建先后），保证页面每次刷新顺序一致。
+ */
+export async function listCustomKeys(userId: string): Promise<CustomKey[]> {
+	const keys = await listKeys();
+	const result: CustomKey[] = [];
+	for (const key of keys) {
+		const parsed = parseManagedKey(key);
+		if (parsed?.userId === userId && parsed.name) {
+			result.push({ name: parsed.name, key });
+		}
+	}
+	return result;
+}
+
+/**
+ * 创建一枚自定义密钥
+ *
+ * 同一用户不允许重名：名称是用户区分密钥的唯一手段，重名会让列表无法对应到具体哪一枚。
+ * 数量不设上限，因此判重走 findCustomKey 只做一次扫描，不构造整份列表。
+ */
+export async function createCustomKey(userId: string, name: string): Promise<string> {
+	const release = await mutex.acquire();
+	try {
+		// 只找同名项，不列全部：数量不设上限，遍历整个列表会随用户存量线性变慢
+		if (await findCustomKey(userId, name)) {
+			throw new CustomKeyExistsError(name);
+		}
+		const key = buildCustomKey(userId, name);
+		await ensureKey(key);
+		logger.info(`created custom key "${name}" for user ${userId}: ${maskKey(key)}`);
+		return key;
+	}
+	finally {
+		release();
+	}
+}
+
+/**
+ * 轮换指定名称的自定义密钥
+ *
+ * 先建新、再删旧，与主密钥轮换保持同一顺序：
+ * 新密钥已可用才动手删旧，中间失败也不会让用户手里一枚都不剩。
+ */
+export async function rotateCustomKey(userId: string, name: string): Promise<string> {
+	const release = await mutex.acquire();
+	try {
+		const current = await findCustomKey(userId, name);
+		if (!current) {
+			throw new CustomKeyNotFoundError(name);
+		}
+		const next = buildCustomKey(userId, name);
+		await ensureKey(next);
+		try {
+			await deleteKey(current);
+		}
+		catch (ex) {
+			logger.error(`custom key rotate incomplete for user ${userId} (${name}): ${(ex as Error)?.message ?? ex}`);
+			throw new RotateIncompleteError(next, ex);
+		}
+		logger.info(`rotated custom key "${name}" for user ${userId}: ${maskKey(next)}`);
+		return next;
+	}
+	finally {
+		release();
+	}
+}
+
+/** 删除指定名称的自定义密钥 */
+export async function deleteCustomKey(userId: string, name: string): Promise<void> {
+	const release = await mutex.acquire();
+	try {
+		const current = await findCustomKey(userId, name);
+		if (!current) {
+			throw new CustomKeyNotFoundError(name);
+		}
+		await deleteKey(current);
+		logger.info(`deleted custom key "${name}" for user ${userId}: ${maskKey(current)}`);
 	}
 	finally {
 		release();
@@ -196,6 +353,13 @@ export async function pruneKeys(dryRun: boolean): Promise<PruneReport> {
 		const byUser = new Map<string, string[]>();
 		let unmanagedKeys = 0;
 
+		/*
+		 * 按前缀（第一个点之前的用户 ID）分组，一枚密钥只解析一次。
+		 *
+		 * 密钥格式就是为这件事设计的：用户 ID 在最前面，同一用户的
+		 * 主密钥与各个自定义密钥天然聚在一起，因此每个用户只需向 Keycloak
+		 * 发一次查询；而完整格式校验在分组时就完成，不再重复遍历。
+		 */
 		for (const key of keys) {
 			const parsed = parseManagedKey(key);
 			if (!parsed) {
@@ -225,6 +389,7 @@ export async function pruneKeys(dryRun: boolean): Promise<PruneReport> {
 				errors.push({ userId, reason: 'keycloak_unavailable' });
 				continue;
 			}
+			let deleted = 0;
 			for (const key of userKeys) {
 				if (!dryRun) {
 					try {
@@ -232,13 +397,17 @@ export async function pruneKeys(dryRun: boolean): Promise<PruneReport> {
 					}
 					catch (ex) {
 						logger.error(`failed to delete key ${maskKey(key)}: ${(ex as Error)?.message ?? ex}`);
-						errors.push({ userId, reason: 'cpa_delete_failed' });
 						continue;
 					}
 				}
 				removed.push({ userId, key: maskKey(key), reason: eligibility });
+				deleted++;
 			}
-			logger.info(`pruned ${userKeys.length} key(s) for user ${userId}: ${eligibility}${dryRun ? ' (dry run)' : ''}`);
+			// 一个用户只记一条错误：每枚密钥都推一次会让告警里出现大量重复项
+			if (deleted < userKeys.length) {
+				errors.push({ userId, reason: 'cpa_delete_failed' });
+			}
+			logger.info(`pruned ${deleted} key(s) for user ${userId}: ${eligibility}${dryRun ? ' (dry run)' : ''}`);
 		}
 
 		return {

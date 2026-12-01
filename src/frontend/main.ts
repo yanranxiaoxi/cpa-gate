@@ -193,6 +193,26 @@ async function main(): Promise<void> {
 		return;
 	}
 
+	/**
+	 * 把自定义密钥接口的错误码翻成提示
+	 *
+	 * 与服务端返回的 error 字段一一对应；未覆盖的走通用失败文案，
+	 * 而不是把原始错误码直接怼给用户。
+	 */
+	const customKeyErrorText = (ex: unknown): string => {
+		if (ex instanceof ApiError) {
+			switch (ex.message) {
+				case 'invalid_name': return t('customKeyNameInvalid');
+				case 'name_taken': return t('customKeyNameTaken');
+				case 'not_found': return t('customKeyNotFound');
+				case 'busy': return t('busy');
+				case 'verification_unavailable': return t('verificationUnavailable');
+				default: break;
+			}
+		}
+		return t('customKeyFailed');
+	};
+
 	const handlers = {
 		onRotate: async (): Promise<void> => {
 			try {
@@ -203,6 +223,36 @@ async function main(): Promise<void> {
 			catch (ex) {
 				const message = ex instanceof ApiError && ex.status === 409 ? t('busy') : t('rotateFailed');
 				toast(message, 'error');
+			}
+		},
+		onCreateCustom: async (name: string): Promise<void> => {
+			try {
+				await api.createCustomKey(name);
+				toast(t('customKeyCreated', { name }), 'success');
+				await load(portalEl, handlers);
+			}
+			catch (ex) {
+				toast(customKeyErrorText(ex), 'error');
+			}
+		},
+		onRotateCustom: async (name: string): Promise<void> => {
+			try {
+				const result = await api.rotateCustomKey(name);
+				toast(result.incomplete ? t('rotateIncomplete') : t('customKeyRotated', { name }), result.incomplete ? 'info' : 'success');
+				await load(portalEl, handlers);
+			}
+			catch (ex) {
+				toast(customKeyErrorText(ex), 'error');
+			}
+		},
+		onDeleteCustom: async (name: string): Promise<void> => {
+			try {
+				await api.deleteCustomKey(name);
+				toast(t('customKeyDeleted', { name }), 'success');
+				await load(portalEl, handlers);
+			}
+			catch (ex) {
+				toast(customKeyErrorText(ex), 'error');
 			}
 		},
 	};

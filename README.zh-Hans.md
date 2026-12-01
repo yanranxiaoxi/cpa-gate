@@ -12,6 +12,7 @@
 
 - 调用地址
 - API 密钥（默认以毛玻璃模糊显示，悬停或点击后清晰；支持轮换）
+- 自定义 API 密钥（可创建多枚并各自命名，支持轮换与删除；名称编码在密钥中，无需额外存储）
 - 快速配置（一键导入 Cherry Studio、Chatbox、OpenCat）
 - 当前可用模型（点击模型名复制）
 
@@ -391,8 +392,11 @@ Keycloak 异常（超时、5xx、401/403）时，扫描会**保留**受影响用
 | `GET` | `/api/auth/login` | — | 跳转身份提供方 |
 | `GET` | `/api/auth/callback` | — | OIDC 回调 |
 | `GET` | `/api/auth/logout` | — | 退出登录；`?sso=1` 同时结束身份提供方会话。仅接受同源请求 |
-| `GET` | `/api/portal` | 会话 | 调用地址、API 密钥、可用模型 |
-| `POST` | `/api/token/rotate` | 会话 | 轮换 API 密钥 |
+| `GET` | `/api/portal` | 会话 | 调用地址、API 密钥、自定义密钥、可用模型 |
+| `POST` | `/api/token/rotate` | 会话 | 轮换主密钥 |
+| `POST` | `/api/keys/custom` | 会话 | 创建自定义密钥（`{"name":"…"}`） |
+| `POST` | `/api/keys/custom/rotate` | 会话 | 轮换指定名称的自定义密钥 |
+| `POST` | `/api/keys/custom/delete` | 会话 | 删除指定名称的自定义密钥 |
 
 ## 密钥格式
 

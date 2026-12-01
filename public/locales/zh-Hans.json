@@ -64,5 +64,22 @@
 	"notEligibleText": "你已不在允许的用户组或用户名单中，API 密钥已被移除。如有疑问请联系管理员。",
 	"retry": "重试",
 	"loading": "加载中…",
-	"loadFailed": "加载失败，请检查网络后重试。"
+	"loadFailed": "加载失败，请检查网络后重试。",
+	"customKeys": "自定义 API 密钥",
+	"customKeysEmpty": "还没有自定义密钥。可以在下方输入名称创建。",
+	"customKeyNameLabel": "自定义密钥名称",
+	"customKeyNamePlaceholder": "例如 my-laptop",
+	"customKeyCreate": "创建自定义 API 密钥",
+	"customKeyNameInvalid": "名称只能包含大小写字母、数字与中划线，须以字母开头、不以中划线结尾，最多 32 个字符",
+	"customKeyNameTaken": "该名称已被使用，请换一个",
+	"customKeyNotFound": "找不到该密钥，可能已在别处删除",
+	"customKeyFailed": "操作失败，请稍后重试",
+	"customKeyCreated": "已创建自定义密钥 {name}",
+	"customKeyRotated": "已轮换自定义密钥 {name}",
+	"customKeyDeleted": "已删除自定义密钥 {name}",
+	"customKeyRotateConfirm": "轮换后 {name} 的旧密钥立即失效，已配置的客户端需要重新填写。确定继续？",
+	"customKeyDeleteConfirm": "删除后 {name} 立即失效且无法恢复。确定继续？",
+	"collapse": "折叠",
+	"expand": "展开",
+	"delete": "删除"
 }

@@ -13,6 +13,7 @@ Users sign in through your existing SSO (OIDC, primarily Keycloak) and receive a
 
 - the API endpoint
 - the API key (blurred by default, revealed on hover or click; rotatable)
+- custom API keys (any number, each named; rotatable and deletable). The name is encoded in the key itself, so nothing extra is stored
 - quick setup (one-click import into Cherry Studio, Chatbox and OpenCat)
 - the currently available models (click a model name to copy it)
 
@@ -392,8 +393,11 @@ Alerting on that second line is recommended. The mechanism needs neither an extr
 | `GET` | `/api/auth/login` | — | Redirect to the identity provider |
 | `GET` | `/api/auth/callback` | — | OIDC callback |
 | `GET` | `/api/auth/logout` | — | Sign out; `?sso=1` also ends the identity-provider session. Same-origin requests only |
-| `GET` | `/api/portal` | Session | Endpoints, API key, available models |
-| `POST` | `/api/token/rotate` | Session | Rotate the API key |
+| `GET` | `/api/portal` | Session | Endpoints, API key, custom keys, available models |
+| `POST` | `/api/token/rotate` | Session | Rotate the primary key |
+| `POST` | `/api/keys/custom` | Session | Create a custom key (`{"name":"…"}`) |
+| `POST` | `/api/keys/custom/rotate` | Session | Rotate a custom key by name |
+| `POST` | `/api/keys/custom/delete` | Session | Delete a custom key by name |
 
 ## Key format
 

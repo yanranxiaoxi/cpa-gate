@@ -1,4 +1,4 @@
-import type { AppConfig, AuthStatus, PortalData } from './types';
+import type { AppConfig, AuthStatus, CustomKey, PortalData } from './types';
 import { getLang, t } from './i18n';
 import { ApiError } from './types';
 
@@ -83,22 +83,65 @@ export async function loadPortal(): Promise<PortalData> {
 	}
 }
 
+/** 向同源接口发 POST JSON（自定义密钥的三个操作都只需一个 name） */
+async function postName<T>(path: string, name: string): Promise<T> {
+	return await sameOriginJson<T>(path, {
+		method: 'POST',
+		// 不设 Content-Type 也能跑，但设上后服务端的错误信息更直白
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ name }),
+	});
+}
+
+/** 创建自定义密钥 */
+export async function createCustomKey(name: string): Promise<CustomKey> {
+	return await postName<CustomKey>('/api/keys/custom', name);
+}
+
+/**
+ * 轮换自定义密钥
+ *
+ * 与主密钥轮换一致：502 rotate_incomplete 表示新密钥已生效但旧密钥
+ * 未删干净，仍然把新密钥交给用户。
+ */
+export async function rotateCustomKey(name: string): Promise<{ key: string; incomplete: boolean }> {
+	return await postRotate('/api/keys/custom/rotate', { name });
+}
+
+/** 删除自定义密钥 */
+export async function deleteCustomKey(name: string): Promise<void> {
+	await postName<{ name: string }>('/api/keys/custom/delete', name);
+}
+
 /**
  * 轮换 API 密钥
  *
  * 502 rotate_incomplete 表示新密钥已生效但旧密钥未删干净：
  * 仍然返回新密钥，让用户先拿到可用的凭据。
  */
+/**
+ * 轮换接口的公共实现
+ *
+ * 主密钥与自定义密钥的轮换响应结构相同（都是 `{ token|key }` + 可能的
+ * `rotate_incomplete`），因此共用一份：502 时新密钥已生效，仍要交给用户。
+ */
+async function postRotate(path: string, body?: unknown): Promise<{ key: string; incomplete: boolean }> {
+	const res = await fetch(path, body === undefined
+		? { method: 'POST' }
+		: { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+	const data = (await res.json().catch(() => null)) as { token?: unknown; key?: unknown; error?: unknown } | null;
+	const key = typeof data?.key === 'string' ? data.key : typeof data?.token === 'string' ? data.token : '';
+	if (res.status === 502 && data?.error === 'rotate_incomplete' && key) {
+		return { key, incomplete: true };
+	}
+	if (!res.ok || !key) {
+		throw new ApiError(typeof data?.error === 'string' ? data.error : `HTTP ${res.status}`, res.status);
+	}
+	return { key, incomplete: false };
+}
+
+/** 轮换主密钥 */
 export async function rotateToken(): Promise<{ token: string; incomplete: boolean }> {
-	const res = await fetch('/api/token/rotate', { method: 'POST' });
-	const data = (await res.json().catch(() => null)) as { token?: unknown; error?: unknown } | null;
-	const token = typeof data?.token === 'string' ? data.token : '';
-	if (res.status === 502 && data?.error === 'rotate_incomplete' && token) {
-		return { token, incomplete: true };
-	}
-	if (!res.ok || !token) {
-		const error = typeof data?.error === 'string' ? data.error : `HTTP ${res.status}`;
-		throw new ApiError(error, res.status);
-	}
-	return { token, incomplete: false };
+	const { key, incomplete } = await postRotate('/api/token/rotate');
+	return { token: key, incomplete };
 }

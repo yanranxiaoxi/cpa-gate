@@ -1,4 +1,5 @@
-import type { DeniedInfo, PortalData, ProtocolEndpoint } from './types';
+import type { CustomKey, DeniedInfo, PortalData, ProtocolEndpoint } from './types';
+import { CUSTOM_KEY_NAME_MAX_LENGTH, CUSTOM_KEY_NAME_RE } from '../shared/key-rules';
 import { getSiteTitle, loadPortal } from './api';
 import { closeModal, openLoginModal, openModal } from './auth';
 import { t } from './i18n';
@@ -8,6 +9,12 @@ import { copyText, el, toast } from './ui';
 export interface PortalHandlers {
 	/** 轮换后重新加载页面数据 */
 	onRotate: () => Promise<void>;
+	/** 创建自定义密钥；成功后重新加载 */
+	onCreateCustom: (name: string) => Promise<void>;
+	/** 轮换指定名称的自定义密钥 */
+	onRotateCustom: (name: string) => Promise<void>;
+	/** 删除指定名称的自定义密钥 */
+	onDeleteCustom: (name: string) => Promise<void>;
 }
 
 /** 「完整 URL」开关的 localStorage 键 */
@@ -534,21 +541,197 @@ function applyQuickConfigHrefs(kc: boolean): void {
 	}
 }
 
-/** 轮换确认弹窗 */
-function confirmRotate(trigger: HTMLElement, onRotate: () => Promise<void>): void {
-	const text = el('p', { class: 'modal-text' }, [t('rotateConfirm')]);
+/** 自定义密钥区块的折叠状态存储键 */
+const CUSTOM_COLLAPSED_KEY = 'cpa-custom-keys-collapsed';
+
+/** 读取折叠状态；默认展开 */
+function readCustomCollapsed(): boolean {
+	try {
+		return localStorage.getItem(CUSTOM_COLLAPSED_KEY) === '1';
+	}
+	catch {
+		return false;
+	}
+}
+
+/** 保存折叠状态 */
+function saveCustomCollapsed(collapsed: boolean): void {
+	try {
+		localStorage.setItem(CUSTOM_COLLAPSED_KEY, collapsed ? '1' : '0');
+	}
+	catch {
+		// 忽略
+	}
+}
+
+/** 一行自定义密钥：名称 + 密钥 + 复制/轮换/删除 */
+function customKeyRow(
+	entry: CustomKey,
+	handlers: PortalHandlers,
+): HTMLElement {
+	const row = el('div', { class: 'custom-key-row' });
+	const name = el('code', { class: 'custom-key-name mono' }, [entry.name]);
+	const value = secretValue(entry.key);
+	value.classList.add('custom-key-value');
+
+	const remove = el('button', { class: 'btn small ghost danger', type: 'button' }, [t('delete')]);
+	remove.addEventListener('click', () => {
+		confirmAction({
+			trigger: remove,
+			text: t('customKeyDeleteConfirm', { name: entry.name }),
+			confirmLabel: t('delete'),
+			onConfirm: () => handlers.onDeleteCustom(entry.name),
+		});
+	});
+
+	const rotate = el('button', { class: 'btn small ghost', type: 'button' }, [t('rotate')]);
+	rotate.addEventListener('click', () => {
+		confirmAction({
+			trigger: rotate,
+			text: t('customKeyRotateConfirm', { name: entry.name }),
+			confirmLabel: t('rotate'),
+			onConfirm: () => handlers.onRotateCustom(entry.name),
+		});
+	});
+
+	row.append(name, value, copyButton(entry.key), rotate, remove);
+	return row;
+}
+
+/**
+ * 创建表单：名称输入 + 创建按钮
+ *
+ * 名称规则与后端一致（大小写字母/数字/中划线，字母开头，
+ * 不以中划线结尾，≤ 32）。前端校验只是为了及时反馈，
+ * 服务端仍会重新校验。
+ */
+function customKeyForm(handlers: PortalHandlers): HTMLElement {
+	const form = el('div', { class: 'custom-key-form' });
+	const input = el('input', {
+		'class': 'text-input mono',
+		'type': 'text',
+		'placeholder': t('customKeyNamePlaceholder'),
+		'maxlength': String(CUSTOM_KEY_NAME_MAX_LENGTH),
+		'aria-label': t('customKeyNameLabel'),
+	}) as HTMLInputElement;
+
+	const submit = el('button', { class: 'btn small primary', type: 'button' }, [t('customKeyCreate')]);
+	const error = el('p', { class: 'custom-key-error dim' });
+
+	const run = async () => {
+		const name = input.value.trim();
+		error.textContent = '';
+		if (!CUSTOM_KEY_NAME_RE.test(name)) {
+			error.textContent = t('customKeyNameInvalid');
+			input.focus();
+			return;
+		}
+		// 提交期间禁用，避免连点产生同名请求（服务端仍会判重）
+		submit.disabled = true;
+		input.disabled = true;
+		try {
+			await handlers.onCreateCustom(name);
+		}
+		finally {
+			submit.disabled = false;
+			input.disabled = false;
+		}
+	};
+
+	submit.addEventListener('click', () => void run());
+	input.addEventListener('keydown', (ev) => {
+		if (ev.key === 'Enter') {
+			ev.preventDefault();
+			void run();
+		}
+	});
+
+	// 错误提示跟在表单后面；两者同一个包装层，便于窄屏下一起换行
+	const wrapper = el('div', { class: 'custom-key-form-wrap' });
+	form.append(input, submit);
+	wrapper.append(form, error);
+	return wrapper;
+}
+
+/**
+ * 自定义密钥区块
+ *
+ * 折叠时只隐藏列表：「创建」按钮仍在，因为它是这个功能的入口，
+ * 隐藏它等于把入口藏起来。折叠状态存在 localStorage。
+ */
+function customKeysSection(data: PortalData, handlers: PortalHandlers): HTMLElement {
+	const wrapper = el('div', { class: 'portal-section custom-keys' });
+	const head = el('div', { class: 'portal-label' }, [t('customKeys')]);
+	const count = el('span', { class: 'portal-hint mono' }, [String(data.customKeys.length)]);
+
+	const toggle = el('button', { class: 'collapse-toggle', type: 'button' }) as HTMLButtonElement;
+	head.append(count, el('span', { class: 'portal-label-extra' }, [toggle]));
+	wrapper.append(head);
+
+	const bodyWrapper = el('div', { class: 'custom-keys-body' });
+	const list = el('div', { class: 'custom-key-list' });
+	if (data.customKeys.length) {
+		for (const entry of data.customKeys) {
+			list.append(customKeyRow(entry, handlers));
+		}
+	}
+	else {
+		list.append(el('p', { class: 'notice-text dim' }, [t('customKeysEmpty')]));
+	}
+	bodyWrapper.append(list);
+
+	// 创建表单始终在外层：折叠时也要能创建
+	const form = customKeyForm(handlers);
+	wrapper.append(bodyWrapper, form);
+
+	/** 折叠状态的唯一渲染入口：列表可见性、按钮文案与 aria 都在这里同步 */
+	const applyCollapsed = (collapsed: boolean) => {
+		bodyWrapper.hidden = collapsed;
+		toggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+		toggle.replaceChildren(
+			el('span', { class: 'collapse-chevron' }, [collapsed ? '\u25B8' : '\u25BE']),
+			el('span', {}, [t(collapsed ? 'expand' : 'collapse')]),
+		);
+	};
+	applyCollapsed(readCustomCollapsed());
+
+	toggle.addEventListener('click', () => {
+		const next = !bodyWrapper.hidden;
+		applyCollapsed(next);
+		saveCustomCollapsed(next);
+	});
+
+	return wrapper;
+}
+
+/**
+ * 一个确认弹窗
+ *
+ * 轮换与删除都需要一次确认（都会让已配置的客户端立即失效），
+ * 因此把文案、按钮文案与回调都作为参数。
+ *
+ * `openModal` 的 kind 只用于「登录态变化时自动关闭」，这类确认框不关心登录态，
+ * 统一传 `'rotate'`；不让调用方各自传，避免同一个值写得到处都是。
+ */
+function confirmAction(options: {
+	trigger: HTMLElement;
+	text: string;
+	confirmLabel: string;
+	onConfirm: () => Promise<void>;
+}): void {
+	const text = el('p', { class: 'modal-text' }, [options.text]);
 	const cancel = el('button', { class: 'btn ghost modal-action', type: 'button' }, [t('cancel')]);
-	const confirm = el('button', { class: 'btn primary modal-action', type: 'button' }, [t('rotate')]);
+	const confirm = el('button', { class: 'btn primary modal-action', type: 'button' }, [options.confirmLabel]);
 
 	cancel.addEventListener('click', () => closeModal());
 	confirm.addEventListener('click', async () => {
 		confirm.disabled = true;
 		cancel.disabled = true;
 		closeModal(false);
-		await onRotate();
+		await options.onConfirm();
 	});
 
-	openModal(trigger, 'rotate', [text, cancel, confirm], cancel);
+	openModal(options.trigger, 'rotate', [text, cancel, confirm], cancel);
 }
 
 /**
@@ -592,8 +775,11 @@ export function renderPortal(container: HTMLElement, data: PortalData, handlers:
 
 	const rotate = el('button', { class: 'btn small ghost', type: 'button' }, [t('rotate')]);
 	rotate.addEventListener('click', () => {
-		confirmRotate(rotate, async () => {
-			await handlers.onRotate();
+		confirmAction({
+			trigger: rotate,
+			text: t('rotateConfirm'),
+			confirmLabel: t('rotate'),
+			onConfirm: () => handlers.onRotate(),
 		});
 	});
 
@@ -603,6 +789,7 @@ export function renderPortal(container: HTMLElement, data: PortalData, handlers:
 	card.append(
 		callSection(data),
 		section(t('personalToken'), secretValue(data.token), [copyButton(data.token), rotate]),
+		customKeysSection(data, handlers),
 		quickConfigSection(data),
 	);
 

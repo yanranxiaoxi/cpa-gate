@@ -67,8 +67,18 @@ export interface PortalData {
 	tokenError?: string;
 	models: string[];
 	modelsUnavailable: boolean;
+	/** 自定义密钥；名称已从密钥串里解析出来 */
+	customKeys: CustomKey[];
 	/** KeyCordon 集成；服务端未启用时不下发该字段 */
 	keycordon?: KeycordonConfig;
+}
+
+/** 一枚自定义密钥 */
+export interface CustomKey {
+	/** 创建时由用户输入的名称 */
+	name: string;
+	/** 完整密钥 */
+	key: string;
 }
 
 /** KeyCordon 隐私保护集成（服务端未启用时不下发） */
