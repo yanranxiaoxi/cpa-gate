@@ -82,7 +82,7 @@
 	"delete": "删除",
 	"customKeyCreateTitle": "新建自定义 API 密钥",
 	"customKeyCreatedTitle": "已创建 {name}",
-	"customKeyCreatedHint": "这是该密钥唯一一次完整展示，关闭后只能看到尾号。请立即复制保存。",
+	"customKeyCreatedHint": "关闭后仍可在列表中点「复制」获取完整密钥。",
 	"customKeySuffixHint": "只显示密钥尾号；点「复制」获取完整值",
 	"done": "完成",
 	"customKeyRotatedTitle": "已轮换 {name}"

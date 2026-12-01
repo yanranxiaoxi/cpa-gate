@@ -208,19 +208,29 @@ function keycordonSwitch(data: PortalData): HTMLElement {
 
 /** 复制按钮：点击时读取目标元素当前文本，跟随开关状态 */
 function copyUrlButton(node: HTMLElement): HTMLButtonElement {
-	const button = el('button', { class: 'btn small ghost', type: 'button' }, [t('copy')]);
-	button.addEventListener('click', async () => {
-		const ok = await copyText(node.textContent ?? '');
-		toast(ok ? t('copied') : t('copyFailed'), ok ? 'success' : 'error');
-	});
-	return button;
+	return attachCopy('btn small ghost', () => node.textContent ?? '');
 }
 
 /** 复制按钮：成功后 toast 提示 */
 function copyButton(value: string): HTMLButtonElement {
-	const button = el('button', { class: 'btn small ghost', type: 'button' }, [t('copy')]);
+	return attachCopy('btn small ghost', () => value);
+}
+
+/**
+ * 弹窗内的复制按钮
+ *
+ * 弹窗里的按钮统一用 `.modal-action`（更宽的内边距、被拉伸到弹框宽度），
+ * 直接复用列表里的 `small` 小按钮会明显矮一截。
+ */
+function copyModalButton(value: string): HTMLButtonElement {
+	return attachCopy('btn ghost modal-action', () => value);
+}
+
+/** 复制按钮的共同实现：样式由调用方给，取值时机由 `read` 决定 */
+function attachCopy(className: string, read: () => string): HTMLButtonElement {
+	const button = el('button', { class: className, type: 'button' }, [t('copy')]);
 	button.addEventListener('click', async () => {
-		const ok = await copyText(value);
+		const ok = await copyText(read());
 		toast(ok ? t('copied') : t('copyFailed'), ok ? 'success' : 'error');
 	});
 	return button;
@@ -617,8 +627,8 @@ function customKeyRow(
 /**
  * 创建/轮换后展示完整密钥的内容
  *
- * 完整密钥只在创建与轮换的响应里出现一次（列表只保留尾缀），
- * 因此这一步必须把完整值摆出来并给一个复制按钮。
+ * 列表只保留尾缀，但复制按钮读的是原始密钥，因此完整值随时可以再取一次。
+ * 这里把新密钥摆出来只是为了省去「再去列表里找那一行」这一步。
  */
 function customKeyRevealNodes(entry: CustomKey, rotated = false): HTMLElement[] {
 	const done = el('button', { class: 'btn primary modal-action', type: 'button' }, [t('done')]);
@@ -629,7 +639,7 @@ function customKeyRevealNodes(entry: CustomKey, rotated = false): HTMLElement[] 
 		]),
 		el('code', { class: 'modal-key mono' }, [entry.key]),
 		el('p', { class: 'modal-hint dim' }, [t('customKeyCreatedHint')]),
-		copyButton(entry.key),
+		copyModalButton(entry.key),
 		done,
 	];
 }

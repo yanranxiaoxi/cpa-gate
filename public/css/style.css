@@ -613,14 +613,20 @@ main.container {
 	gap: 10px;
 }
 
-/* 完整密钥：等宽、可一键选中；长串自行断行而不撑破弹窗 */
+/*
+ * 完整密钥：等宽、可一键选中。
+ * 弹框宽度由 max-content 决定，密钥不设上限会把弹框拉成一条 660px 的扁盒子，
+ * 因此限宽让它折成两行——复制按钮仍然一键取全值，断行只影响观感。
+ */
 .modal-key {
 	display: block;
+	max-width: 420px;
 	padding: 10px 12px;
 	border: 1px solid var(--border);
 	border-radius: var(--radius-sm);
 	background: var(--bg);
 	font-size: 0.82rem;
+	line-height: 1.6;
 	text-align: center;
 	word-break: break-all;
 	user-select: all;

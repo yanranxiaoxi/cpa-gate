@@ -82,7 +82,7 @@
 	"delete": "Delete",
 	"customKeyCreateTitle": "New custom API key",
 	"customKeyCreatedTitle": "Created {name}",
-	"customKeyCreatedHint": "This is the only time the full key is shown; afterwards only the tail is visible. Copy it now.",
+	"customKeyCreatedHint": "The full key stays available via Copy in the list after this dialog is closed.",
 	"customKeySuffixHint": "Only the key's tail is shown; use Copy for the full value",
 	"done": "Done",
 	"customKeyRotatedTitle": "Rotated {name}"
