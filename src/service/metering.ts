@@ -11,6 +11,40 @@ export interface Binding {
 
 const limit = 500;
 
+let discovery: { config: typeof CONFIG.metering; expires: number; result: Promise<boolean> } | null = null;
+
+async function detectPlugin(): Promise<boolean> {
+	try {
+		const res = await fetch(`${CONFIG.cpa.managementUrl}/v8/management/plugins`, {
+			headers: { Authorization: `Bearer ${CONFIG.cpa.managementKey}` },
+			redirect: 'error',
+			signal: AbortSignal.timeout(1200),
+		});
+		if (!res.ok) {
+			await res.body?.cancel();
+			return false;
+		}
+		const data = await res.json() as { plugins_enabled?: boolean; plugins?: { id: string; registered: boolean; effective_enabled: boolean; fused?: boolean }[] };
+		return data.plugins_enabled === true && Array.isArray(data.plugins)
+			&& data.plugins.some(p => p?.id === 'metering' && p.registered === true && p.effective_enabled === true && p.fused !== true);
+	}
+	catch {
+		return false;
+	}
+}
+
+// Share the in-flight check across portal requests and key lifecycle hooks.
+export function meteringAvailable(): Promise<boolean> {
+	const config = CONFIG.metering;
+	if (!config?.auto) {
+		return Promise.resolve(Boolean(config));
+	}
+	if (!discovery || discovery.config !== config || Date.now() >= discovery.expires) {
+		discovery = { config, expires: Date.now() + 30000, result: detectPlugin() };
+	}
+	return discovery.result;
+}
+
 export function binding(subject: string, raw: string, name = ''): Binding {
 	const key = createHmac('sha256', CONFIG.metering!.secret).update(`native:${raw}`).digest('hex');
 	return { key, subject, name };
@@ -44,7 +78,10 @@ export function syncBindings(items: Binding[], attempt = 0): void {
 	if (!items.length) {
 		return;
 	}
-	void bindAll(items).catch(() => {
+	const task = CONFIG.metering?.auto
+		? meteringAvailable().then(enabled => enabled ? bindAll(items) : undefined)
+		: CONFIG.metering ? bindAll(items) : Promise.resolve();
+	void task.catch(() => {
 		if (attempt < 3) {
 			setTimeout(() => syncBindings(items, attempt + 1), 5000 * 3 ** attempt).unref();
 		}

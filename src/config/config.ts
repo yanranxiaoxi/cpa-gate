@@ -284,15 +284,20 @@ function resolveKeycordon(): {
 	return { enabled, url, defaultOn };
 }
 
-function resolveMetering() {
+export function resolveMetering(cpaUrl: string) {
 	const raw = process.env.METERING_URL?.trim();
-	if (!raw) {
+	if (!raw && (!process.env.METERING_SERVICE_TOKEN?.trim() || !process.env.METERING_HMAC_KEY?.trim())) {
 		return null;
 	}
-	if (!URL.canParse(raw)) {
+	if (!URL.canParse(raw || cpaUrl)) {
 		throw new Error('Invalid METERING_URL');
 	}
-	const url = new URL(raw);
+	const url = new URL(raw || cpaUrl);
+	if (!raw) {
+		// Derive only from the administrator's trusted CPA URL, never plugin metadata.
+		url.port = '8321';
+		url.pathname = '/';
+	}
 	if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.href.includes('?') || url.href.includes('#')) {
 		throw new Error('Invalid METERING_URL: expected HTTP(S) base URL without credentials, query or fragment');
 	}
@@ -301,7 +306,7 @@ function resolveMetering() {
 	if (!/^[a-f0-9]{64}$/i.test(hex)) {
 		throw new Error('METERING_HMAC_KEY must be 32 bytes encoded as 64 hex characters');
 	}
-	return { url: trimSlash(url.href), token, secret: Buffer.from(hex, 'hex') };
+	return { auto: !raw, url: trimSlash(url.href), token, secret: Buffer.from(hex, 'hex') };
 }
 
 const managementUrl = trimSlash(validateEnvVar('CPA_MANAGEMENT_URL', process.env.CPA_MANAGEMENT_URL));
@@ -342,7 +347,7 @@ if (oidcConfigured) {
 }
 
 export const CONFIG = {
-	metering: resolveMetering(),
+	metering: resolveMetering(managementUrl),
 	env: validateEnvVar('ENV_PRODUCT', process.env.ENV_PRODUCT, 'development'),
 	host: validateEnvVar('SERVER_HOST', process.env.SERVER_HOST, '0.0.0.0'),
 	port: validatePort(process.env.SERVER_PORT, 3001),

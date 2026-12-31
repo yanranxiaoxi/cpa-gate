@@ -156,3 +156,65 @@ test('disabled portal omits the feature and key operations never contact meterin
 		Object.assign(CONFIG, { metering: previous });
 	}
 });
+
+test('auto discovery requires credentials and uses only the configured CPA host', async () => {
+	const { resolveMetering } = await import('../src/config/config');
+	const url = process.env.METERING_URL!;
+	const secret = process.env.METERING_HMAC_KEY!;
+	try {
+		delete process.env.METERING_URL;
+		const auto = resolveMetering('https://cpa.test:8317/proxy');
+		assert.equal(auto?.auto, true);
+		assert.equal(auto?.url, 'https://cpa.test:8321');
+		delete process.env.METERING_HMAC_KEY;
+		assert.equal(resolveMetering('http://cpa.test'), null);
+	}
+	finally {
+		process.env.METERING_URL = url;
+		process.env.METERING_HMAC_KEY = secret;
+	}
+});
+
+test('auto mode gates the portal, usage route and bindings with a shared CPA probe', async () => {
+	const previous = CONFIG.metering;
+	const active = { id: 'metering', registered: true, effective_enabled: true, fused: false };
+	try {
+		for (const [enabled, entry, expected] of [
+			[true, active, true],
+			[false, active, false],
+			[true, null, false],
+			[true, { ...active, registered: false }, false],
+			[true, { ...active, effective_enabled: false }, false],
+			[true, { ...active, fused: true }, false],
+			[true, { ...active, id: 'other' }, false],
+			[true, 'offline', false],
+		] as const) {
+			Object.assign(CONFIG, { metering: { ...previous, auto: true } });
+			const { requests } = upstream();
+			const service = globalThis.fetch;
+			let probes = 0;
+			globalThis.fetch = async (raw, init) => {
+				if (String(raw) !== 'http://cpa.test/v8/management/plugins') {
+					return service(raw, init);
+				}
+				probes++;
+				assert.equal(init?.redirect, 'error');
+				assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer management');
+				if (entry === 'offline') {
+					throw new Error('offline');
+				}
+				return Response.json({ plugins_enabled: enabled, plugins: entry ? [entry] : [] });
+			};
+			const [portalData, usage] = await Promise.all([call('', cookie, portal.portal), call('')]);
+			assert.equal(portalData.status, 200);
+			assert.equal('metering' in portalData.body, expected);
+			assert.equal(usage.status, expected ? 200 : 404);
+			await rotateUserKey(user.sub);
+			assert.equal(probes, 1);
+			assert.equal(requests.length > 0, expected);
+		}
+	}
+	finally {
+		Object.assign(CONFIG, { metering: previous });
+	}
+});

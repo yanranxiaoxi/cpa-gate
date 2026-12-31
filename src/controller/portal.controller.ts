@@ -5,7 +5,7 @@ import { listKeys, listModels } from '../service/cpa';
 import { CustomKeyExistsError, CustomKeyNotFoundError, LockTimeoutError, RotateIncompleteError } from '../service/errors';
 import { isEligible } from '../service/keycloak';
 import { createCustomKey, deleteCustomKey, ensureUserKey, findUserKey, listCustomKeys, rotateCustomKey, rotateUserKey, userBindings } from '../service/keys';
-import { syncBindings, usageReport } from '../service/metering';
+import { meteringAvailable, syncBindings, usageReport } from '../service/metering';
 import { CUSTOM_KEY_NAME_RE } from '../shared/key-rules';
 import { readJsonBody } from '../utils/body';
 import { isSameOriginRequest } from '../utils/csrf';
@@ -133,6 +133,7 @@ class Portal extends Controller {
 		}
 		ctx.res.setHeader('Cache-Control', 'no-store');
 
+		const meteringCheck = meteringAvailable();
 		let token: string | null = null;
 		let tokenError: string | undefined;
 		let eligible = true;
@@ -175,12 +176,13 @@ class Portal extends Controller {
 				})
 			: [];
 
-		if (CONFIG.metering && token) {
+		const metering = await meteringCheck;
+		if (metering && token) {
 			syncBindings(userBindings(user.sub, [token, ...customKeys.map(item => item.key)]));
 		}
 		sendJson(ctx.res, 200, {
 			eligible,
-			...(CONFIG.metering ? { metering: true } : {}),
+			...(metering ? { metering: true } : {}),
 			// 返回用户自己的 ID，便于失去资格后向管理员核对
 			userId: user.sub,
 			// force 下直连地址按设计不该展示，干脆不下发，避免泄露到 data-* 属性里
@@ -202,7 +204,7 @@ class Portal extends Controller {
 		if (!user) {
 			return;
 		}
-		if (!CONFIG.metering) {
+		if (!await meteringAvailable()) {
 			sendJson(ctx.res, 404, { error: 'not_found' });
 			return;
 		}
