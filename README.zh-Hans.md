@@ -471,12 +471,13 @@ docker build -f Dockerfile.keycordon --build-arg KEYCORDON_VERSION=<版本> -t c
 
 ## 持续集成
 
-流水线仅在**默认分支**上运行，两种触发方式：
+流水线仅在**默认分支**上运行，三种触发方式：
 
 | 触发方式 | `CI_PIPELINE_SOURCE` | 说明 |
 | --- | --- | --- |
 | 向默认分支 push | `push` | 常规开发流程 |
-| 流水线触发令牌 + API 调用 | `trigger` | 不改代码也想重新构建一次，例如 keycordon 发布了新版本、基础镜像更新 |
+| KeyCordon 正式版 | `pipeline` | 使用上游标签核对最新正式软件包，匹配后重建集成镜像，无需触发令牌 |
+| 流水线触发令牌 + API 调用 | `trigger` | 不改代码也想重新构建一次，例如基础镜像更新 |
 
 Merge Request、tag 推送、其它分支的 push、Web 手动运行与定时任务都不会创建流水线，因此不可能触发镜像构建与推送。
 

@@ -2,20 +2,13 @@ stages:
   - npm
   - docker
 
-# 流水线策略：
-#   - 默认分支（主分支）的 push
-#   - 通过流水线触发令牌（trigger token）发起的 API 调用，且 ref 为默认分支
-#   - Merge Request、tag 推送、其它分支 push 一律不创建流水线，
-#     因此不可能触发任何 docker 构建/推送
-#
-# 触发令牌用于「不改代码也想重新构建一次」的场景（例如 keycordon 发布了新版本、
-# 基础镜像更新）。创建方式：Settings → CI/CD → Pipeline trigger tokens。
-# 第二条规则用 CI_COMMIT_REF_NAME 而非 CI_COMMIT_BRANCH：前者直接等于调用方传入
-# 的 ref，对分支与 tag 都有值，判断「触发时指定的 ref 是不是默认分支」最直接。
+# KeyCordon uses a native multi-project pipeline. Keep the existing API
+# trigger for independent rebuilds, not for the release chain.
 workflow:
   rules:
     - if: $CI_PIPELINE_SOURCE == 'push' && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
     - if: $CI_PIPELINE_SOURCE == 'trigger' && $CI_COMMIT_REF_NAME == $CI_DEFAULT_BRANCH
+    - if: '$CI_PIPELINE_SOURCE == "pipeline" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $KEYCORDON_RELEASE_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/'
     - when: never
 
 # #######################
@@ -86,9 +79,10 @@ docker-build:
 # #######################
 
 # 在基础镜像之上打包 keycordon，产出 latest-keycordon。
-# keycordon 版本取软件包仓库里最新的发布版本（排除 nightly），因此构建不可复现；
+# 上游发布时固定版本，普通构建取最新正式版。
 # 排障时从镜像的 LABEL org.opencontainers.image.keycordon.version 反查。
 docker-build-keycordon:
+  resource_group: latest-keycordon
   stage: docker
   tags:
     - linux
@@ -121,12 +115,16 @@ docker-build-keycordon:
     - |
       set -eu
       api="${CI_API_V4_URL}/projects/${KEYCORDON_PROJECT_ID}/packages"
-      ver=$(curl -sf "${api}?package_type=generic&per_page=100" \
+      ver=$(curl -fsS --retry 3 "${api}?package_type=generic&package_name=keycordon&order_by=created_at&sort=desc&per_page=100" \
         | grep -o '"version":"[^"]*"' | cut -d'"' -f4 \
         | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' \
         | awk -F. '{printf "%09d%09d%09d %s\n", $1, $2, $3, $0}' \
         | sort | tail -1 | cut -d' ' -f2-)
       [ -n "$ver" ] || { echo "软件包仓库里没有可用于打镜像的发布版本" >&2; exit 1; }
+      if [ "$CI_PIPELINE_SOURCE" = pipeline ]; then
+        requested=${KEYCORDON_RELEASE_TAG#v}
+        [ "$requested" = "$ver" ] || { echo "Expected latest KeyCordon $requested, found $ver; refusing to publish a stale or mismatched image" >&2; exit 1; }
+      fi
       echo "keycordon version: $ver"
       echo "KEYCORDON_VERSION=$ver" > build.env
     # 2. 下载 linux/amd64 二进制到构建上下文（下载地址返回 302，必须 -L）

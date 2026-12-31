@@ -472,12 +472,13 @@ docker build -f Dockerfile.keycordon --build-arg KEYCORDON_VERSION=<version> -t 
 
 ## Continuous integration
 
-The pipeline runs on the **default branch** only, and can be started in two ways:
+The pipeline runs on the **default branch** only, and can be started in three ways:
 
 | Trigger | `CI_PIPELINE_SOURCE` | Notes |
 | --- | --- | --- |
 | Push to the default branch | `push` | The normal development flow |
-| Pipeline trigger token + API call | `trigger` | Rebuild without changing code, e.g. a new keycordon release or an updated base image |
+| KeyCordon release | `pipeline` | Check the latest stable package against the upstream tag before rebuilding the bundled image. No trigger token required. |
+| Pipeline trigger token + API call | `trigger` | Rebuild without changing code, e.g. an updated base image |
 
 Merge requests, tag pushes, pushes to other branches, manual web runs and scheduled pipelines never create a pipeline, so they cannot trigger an image build or push.
 
