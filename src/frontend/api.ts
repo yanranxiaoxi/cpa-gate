@@ -20,7 +20,7 @@ function notifyAuthChange(status: AuthStatus): void {
 /**
  * 请求同源 JSON 接口
  */
-async function sameOriginJson<T>(path: string, init?: RequestInit): Promise<T> {
+export async function sameOriginJson<T>(path: string, init?: RequestInit): Promise<T> {
 	const res = await fetch(path, init);
 	let data: unknown = null;
 	try {

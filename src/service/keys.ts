@@ -1,9 +1,11 @@
 import { randomBytes } from 'node:crypto';
+import { CONFIG } from '../config/config';
 import { CUSTOM_KEY_NAME_RE } from '../shared/key-rules';
 import logger from '../utils/logger';
 import { deleteKey, ensureKey, listKeys } from './cpa';
 import { CustomKeyExistsError, CustomKeyNotFoundError, LockTimeoutError, RotateIncompleteError } from './errors';
 import { isEligible } from './keycloak';
+import { binding, syncBindings } from './metering';
 
 /**
  * 本服务创建并管理的 Key，两种形态：
@@ -142,6 +144,17 @@ export function parseManagedKey(key: string): ParsedKey | null {
 	return { userId, name, random };
 }
 
+/** 仅在服务端从 CPA 已确认的密钥中筛出本人条目，不接受浏览器提交的绑定。 */
+export function userBindings(subject: string, keys: string[]) {
+	if (!CONFIG.metering) {
+		return [];
+	}
+	return keys.flatMap((key) => {
+		const parsed = parseManagedKey(key);
+		return parsed?.userId === subject ? [binding(subject, key, parsed.name)] : [];
+	});
+}
+
 /** 生成主密钥：<userId>.<random> */
 export function buildKey(userId: string): string {
 	return `${userId}.${randomBytes(32).toString('base64url')}`;
@@ -187,6 +200,7 @@ export async function ensureUserKey(userId: string): Promise<string> {
 		}
 		const key = buildKey(userId);
 		await ensureKey(key);
+		syncBindings(userBindings(userId, [key]));
 		logger.info(`issued key for user ${userId}: ${maskKey(key)}`);
 		return key;
 	}
@@ -206,8 +220,10 @@ export async function rotateUserKey(userId: string): Promise<string> {
 	try {
 		const next = buildKey(userId);
 		await ensureKey(next);
+		syncBindings(userBindings(userId, [next]));
 		try {
 			const keys = await listKeys();
+			syncBindings(userBindings(userId, keys));
 			for (const key of keys) {
 				const parsed = parseManagedKey(key);
 				// 只删主密钥：轮换主密钥不应影响用户自建的那几枚
@@ -286,6 +302,7 @@ export async function createCustomKey(userId: string, name: string): Promise<str
 		}
 		const key = buildCustomKey(userId, name);
 		await ensureKey(key);
+		syncBindings(userBindings(userId, [key]));
 		logger.info(`created custom key "${name}" for user ${userId}: ${maskKey(key)}`);
 		return key;
 	}
@@ -309,6 +326,7 @@ export async function rotateCustomKey(userId: string, name: string): Promise<str
 		}
 		const next = buildCustomKey(userId, name);
 		await ensureKey(next);
+		syncBindings(userBindings(userId, [current, next]));
 		try {
 			await deleteKey(current);
 		}
@@ -332,6 +350,7 @@ export async function deleteCustomKey(userId: string, name: string): Promise<voi
 		if (!current) {
 			throw new CustomKeyNotFoundError(name);
 		}
+		syncBindings(userBindings(userId, [current]));
 		await deleteKey(current);
 		logger.info(`deleted custom key "${name}" for user ${userId}: ${maskKey(current)}`);
 	}
@@ -390,6 +409,9 @@ export async function pruneKeys(dryRun: boolean): Promise<PruneReport> {
 				continue;
 			}
 			let deleted = 0;
+			if (!dryRun) {
+				syncBindings(userBindings(userId, userKeys));
+			}
 			for (const key of userKeys) {
 				if (!dryRun) {
 					try {

@@ -16,6 +16,15 @@ Users sign in through your existing SSO (OIDC, primarily Keycloak) and receive a
 - custom API keys (any number, each named; rotatable and deletable). The name is encoded in the key itself, so nothing extra is stored
 - quick setup (one-click import into Cherry Studio, Chatbox and OpenCat)
 - the currently available models (click a model name to copy it)
+- optional personal usage by key, model and UTC period
+
+### Personal usage (optional)
+
+Leave `METERING_URL` empty to disable. Set it to the private listener of `cpa-plugin-metering` (e.g. `http://127.0.0.1:8321`, **without** `/api`; use HTTPS outside a trusted network). Set `METERING_SERVICE_TOKEN` to the plugin's Gate-only bearer token, **not** an admin or CPA management credential. Copy its stable `METERING_HMAC_KEY` (32 random bytes, 64 hex digits); changing it disconnects historical fingerprints. Keep both secrets server-side.
+
+`GET /api/usage?period=week&key=…` uses the signed session only. Omit the fingerprint for all keys. Periods: `day` (today), `week` (7 days), `month` (30 days), `all` (lifetime); each includes today UTC. Costs exclude unpriced requests and remain separate by currency. Trends cover retained buckets; breakdowns and historical key options are limited to 500 rows per group.
+
+Gate sends verified native-key HMAC fingerprints, user IDs and key names to `/api/bind`, and queries only `/api/me`. It syncs on portal visits, queries, issuance and before removal (including pruning). Issuance and revocation never wait for metering. Retries are in memory only: keys removed before their first successful binding may be missing from personal history. Already bound keys with usage remain selectable after revocation. Run `pnpm test` for session and lifecycle tests with mocked upstream services.
 
 ## Contents
 

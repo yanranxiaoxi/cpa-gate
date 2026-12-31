@@ -284,6 +284,26 @@ function resolveKeycordon(): {
 	return { enabled, url, defaultOn };
 }
 
+function resolveMetering() {
+	const raw = process.env.METERING_URL?.trim();
+	if (!raw) {
+		return null;
+	}
+	if (!URL.canParse(raw)) {
+		throw new Error('Invalid METERING_URL');
+	}
+	const url = new URL(raw);
+	if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.href.includes('?') || url.href.includes('#')) {
+		throw new Error('Invalid METERING_URL: expected HTTP(S) base URL without credentials, query or fragment');
+	}
+	const token = validateEnvVar('METERING_SERVICE_TOKEN', process.env.METERING_SERVICE_TOKEN);
+	const hex = validateEnvVar('METERING_HMAC_KEY', process.env.METERING_HMAC_KEY);
+	if (!/^[a-f0-9]{64}$/i.test(hex)) {
+		throw new Error('METERING_HMAC_KEY must be 32 bytes encoded as 64 hex characters');
+	}
+	return { url: trimSlash(url.href), token, secret: Buffer.from(hex, 'hex') };
+}
+
 const managementUrl = trimSlash(validateEnvVar('CPA_MANAGEMENT_URL', process.env.CPA_MANAGEMENT_URL));
 const managementKey = validateOptionalEnvVar(process.env.CPA_MANAGEMENT_KEY);
 // 强制展示模式下页面只给 KeyCordon 地址，直连地址不再展示，因此 CPA_API_BASE_URL 被忽略
@@ -322,6 +342,7 @@ if (oidcConfigured) {
 }
 
 export const CONFIG = {
+	metering: resolveMetering(),
 	env: validateEnvVar('ENV_PRODUCT', process.env.ENV_PRODUCT, 'development'),
 	host: validateEnvVar('SERVER_HOST', process.env.SERVER_HOST, '0.0.0.0'),
 	port: validatePort(process.env.SERVER_PORT, 3001),

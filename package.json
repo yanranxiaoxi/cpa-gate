@@ -14,6 +14,7 @@
 		"build:watch": "tsx ./config/esbuild.prod.ts --watch",
 		"gen:icons": "tsx ./config/gen-icons.ts",
 		"typecheck": "tsc --noEmit",
+		"test": "node --import tsx --test test/metering.test.ts",
 		"lint": "eslint",
 		"fix": "eslint --fix"
 	},

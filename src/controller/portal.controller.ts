@@ -1,10 +1,11 @@
 import type { IContext } from '../utils/interface';
 import type { SessionUser } from '../utils/session';
 import { CONFIG } from '../config/config';
-import { listModels } from '../service/cpa';
+import { listKeys, listModels } from '../service/cpa';
 import { CustomKeyExistsError, CustomKeyNotFoundError, LockTimeoutError, RotateIncompleteError } from '../service/errors';
 import { isEligible } from '../service/keycloak';
-import { createCustomKey, deleteCustomKey, ensureUserKey, findUserKey, listCustomKeys, rotateCustomKey, rotateUserKey } from '../service/keys';
+import { createCustomKey, deleteCustomKey, ensureUserKey, findUserKey, listCustomKeys, rotateCustomKey, rotateUserKey, userBindings } from '../service/keys';
+import { syncBindings, usageReport } from '../service/metering';
 import { CUSTOM_KEY_NAME_RE } from '../shared/key-rules';
 import { readJsonBody } from '../utils/body';
 import { isSameOriginRequest } from '../utils/csrf';
@@ -174,8 +175,12 @@ class Portal extends Controller {
 				})
 			: [];
 
+		if (CONFIG.metering && token) {
+			syncBindings(userBindings(user.sub, [token, ...customKeys.map(item => item.key)]));
+		}
 		sendJson(ctx.res, 200, {
 			eligible,
+			...(CONFIG.metering ? { metering: true } : {}),
 			// 返回用户自己的 ID，便于失去资格后向管理员核对
 			userId: user.sub,
 			// force 下直连地址按设计不该展示，干脆不下发，避免泄露到 data-* 属性里
@@ -188,6 +193,32 @@ class Portal extends Controller {
 			// 未启用 KeyCordon 时整个字段省略，前端据此决定是否渲染开关
 			...(keycordon ? { keycordon } : {}),
 		});
+	}
+
+	/** GET /api/usage：只接受时间范围及指纹；身份始终取自已签名会话。 */
+	public async usage(ctx: IContext) {
+		ctx.res.setHeader('Cache-Control', 'no-store');
+		const user = requireUser(ctx);
+		if (!user) {
+			return;
+		}
+		if (!CONFIG.metering) {
+			sendJson(ctx.res, 404, { error: 'not_found' });
+			return;
+		}
+		const period = ctx.getQuery.get('period') ?? 'week';
+		const key = ctx.getQuery.get('key') ?? '';
+		if (!['day', 'week', 'month', 'all'].includes(period) || (key && !/^[a-f0-9]{64}$/.test(key))) {
+			sendJson(ctx.res, 400, { error: 'invalid_filter' });
+			return;
+		}
+		try {
+			const current = userBindings(user.sub, await listKeys());
+			sendJson(ctx.res, 200, await usageReport(user.sub, current, period, key));
+		}
+		catch {
+			sendJson(ctx.res, 503, { error: 'metering_unavailable' });
+		}
 	}
 
 	/**

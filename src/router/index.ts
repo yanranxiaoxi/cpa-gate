@@ -25,6 +25,7 @@ export default async (ven: Venation) => {
 
 			// 登录用户页面数据
 			api.get('/portal', portal.portal);
+			api.get('/usage', portal.usage);
 			api.post('/token/rotate', portal.rotate);
 
 			// 自定义密钥：创建 / 轮换 / 删除，均按名称定位

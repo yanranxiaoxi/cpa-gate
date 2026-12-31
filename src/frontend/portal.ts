@@ -5,6 +5,7 @@ import { closeModal, openLoginModal, openModal } from './auth';
 import { t } from './i18n';
 import { ApiError } from './types';
 import { copyText, el, toast } from './ui';
+import { usageSection } from './usage';
 
 export interface PortalHandlers {
 	/** 轮换后重新加载页面数据 */
@@ -875,6 +876,7 @@ export function renderPortal(container: HTMLElement, data: PortalData, handlers:
 		callSection(data),
 		section(t('personalToken'), secretValue(data.token), [copyButton(data.token), rotate]),
 		customKeysSection(data, handlers),
+		...(data.metering ? [usageSection()] : []),
 		quickConfigSection(data),
 	);
 

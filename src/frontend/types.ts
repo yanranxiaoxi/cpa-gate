@@ -51,6 +51,7 @@ export interface AuthStatus {
 
 /** GET /api/portal 返回结构 */
 export interface PortalData {
+	metering?: boolean;
 	/** 用户当前是否仍有资格（false 表示已不在允许组/用户名单/被禁用/被删除） */
 	eligible: boolean;
 	/** 用户自己的 Keycloak 用户 ID，便于向管理员核对 */

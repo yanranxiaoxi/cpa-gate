@@ -43,6 +43,57 @@
 	--select-arrow: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%20fill='none'%20stroke='%239aa3b2'%20stroke-width='1.75'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M4%206l4%204%204-4'/%3E%3C/svg%3E");
 }
 
+/* ===== 个人用量 ===== */
+.usage {
+	font-size: .84rem;
+	font-variant-numeric: tabular-nums;
+}
+.usage-filters, .usage-metrics, .usage-counts {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 10px;
+	margin-top: 10px;
+}
+.usage-filters { grid-template-columns: minmax(0, 1fr) auto; }
+.usage-metrics > div {
+	background: var(--card-soft);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-sm);
+	padding: 10px;
+}
+.usage-metrics > div:first-child { background: var(--accent-soft); color: var(--accent); }
+.usage-metrics strong, .usage-counts strong { display: block; overflow-wrap: anywhere; }
+.usage-metrics strong { font-size: 1.05rem; }
+.usage-counts { font-size: .8rem; padding-inline: 10px; }
+.usage-warning { color: var(--danger); }
+.usage-details { border-top: 1px solid var(--border); }
+.usage-details summary { padding: 8px 0; font-weight: 600; cursor: pointer; }
+.usage-scroll { overflow: auto; max-height: 19rem; }
+.usage table { width: 100%; border-spacing: 0; font-size: .8rem; }
+.usage th, .usage td {
+	padding: 7px 10px;
+	white-space: nowrap;
+	text-align: right;
+	border-bottom: 1px solid var(--border);
+}
+.usage th:first-child {
+	position: sticky;
+	left: 0;
+	background: var(--card);
+	text-align: left;
+	white-space: normal;
+	min-width: 8rem;
+	max-width: 11rem;
+	overflow-wrap: anywhere;
+}
+.usage thead th { position: sticky; top: 0; z-index: 1; background: var(--card); color: var(--text-dim); }
+.usage thead th:first-child { z-index: 2; }
+.usage progress { display: block; margin-top: 4px; height: 5px; width: 100%; accent-color: var(--accent); }
+@media (max-width: 530px) {
+	.usage-metrics, .usage-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.usage-metrics > div:last-child { grid-column: 1 / -1; }
+}
+
 /* ===== 基础 ===== */
 * {
 	box-sizing: border-box;
