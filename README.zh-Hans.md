@@ -19,6 +19,8 @@
 
 ### 个人用量（可选）
 
+[查看 CPA 计量插件与 cpa-gate 的 Docker Compose 配置示例](./docs/metering-integration.md)
+
 三项 `METERING_*` 全空时关闭，不请求插件接口。仅配置下述两项服务凭据时，Gate 通过 `GET /v8/management/plugins` 检测 `metering`，只有全局启用、已注册、生效且未熔断才显示。检测失败时隐藏入口，不绑定密钥，已登录用户的用量接口返回 404。检测结果缓存 30 秒，安装或停用后可稍候刷新。自动模式沿用 `CPA_MANAGEMENT_URL` 协议及主机，端口改为 `8321`，不保留原路径；需确保该端口是可信的插件监听器。
 
 若使用不同主机、端口、反代路径或协议，显式设置 `METERING_URL` 跳过检测。填写 `cpa-plugin-metering` 的独立内网监听地址，例如 `http://127.0.0.1:8321`，**不要**带 `/api`；非可信网络须使用 HTTPS。`METERING_SERVICE_TOKEN` 使用插件为 Gate 单独配置的 Bearer 令牌，**不能**使用 CPA 或计量管理员密钥。`METERING_HMAC_KEY` 与插件保持一致（32 个随机字节，64 位十六进制），更换会切断历史指纹关联。两项密钥仅在服务端配置。

@@ -20,6 +20,8 @@ Users sign in through your existing SSO (OIDC, primarily Keycloak) and receive a
 
 ### Personal usage (optional)
 
+[Docker Compose setup for CPA Token Metering and cpa-gate (简体中文)](./docs/metering-integration.md)
+
 Leave all three `METERING_*` settings empty to disable without probes. With only the two service credentials below, Gate checks `GET /v8/management/plugins` and requires `metering` to be registered, effectively enabled, not fused, and globally enabled. Missing or failed discovery hides the card, suppresses bindings and returns 404 for signed-in usage requests. Results are cached for 30 seconds. Automatic mode uses the trusted CPA management scheme and host on port `8321` without any path. Ensure this port belongs to the plugin.
 
 To bypass discovery (different host, port, scheme or reverse proxy), set `METERING_URL` to the private listener of `cpa-plugin-metering` (e.g. `http://127.0.0.1:8321`, **without** `/api`; use HTTPS outside a trusted network). Set `METERING_SERVICE_TOKEN` to the plugin's Gate-only bearer token, **not** an admin or CPA management credential. Copy its stable `METERING_HMAC_KEY` (32 random bytes, 64 hex digits); changing it disconnects historical fingerprints. Keep both secrets server-side.
